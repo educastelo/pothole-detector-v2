@@ -129,6 +129,7 @@ def describe(
         "images": len(evaluation.truths),
         "potholes": int(evaluation.truths.sum()),
         "independent_groups": int(evaluation.group.max()) + 1,
+        "groups_with_potholes": len(np.unique(evaluation.group[evaluation.truths > 0])),
         "threshold": threshold,
         **metrics,
     }, draws

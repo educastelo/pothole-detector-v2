@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import struct
 import zlib
 from pathlib import Path
@@ -109,3 +110,8 @@ def test_temporary_files_are_removed(client, clip: bytes, tmp_path: Path, monkey
     client.post("/v1/video?render=true", files={"file": clip})
     client.post("/v1/video", files={"file": b"garbage"})
     assert list(spool.glob("pothole-*")) == []
+
+
+def test_default_threshold_is_the_one_chosen_on_validation() -> None:
+    metrics = json.loads((Path(__file__).parent.parent / "results/metrics.json").read_text())
+    assert metrics["thresholds"]["v2"] == api.RELEASE_THRESHOLD

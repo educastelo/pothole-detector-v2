@@ -17,21 +17,22 @@ Collected on 2026-12-31. Licences were read at the source, not from third-party 
 **The sources disagree about the licence.** The DOI metadata at DataCite says CC BY 4.0; the
 authors' README says the images are CC BY-SA 4.0; the Figshare API returns an empty licence
 field. Both named licences allow use, modification and redistribution with attribution. This
-project follows the stricter one: figures that contain RDD2022 photos (`docs/images/errors.jpg`)
+project follows the stricter one: the figures that contain RDD2022 photos (`docs/images/`)
 and the derived list `results/split.csv` are shared under CC BY-SA 4.0. No dataset image is
-redistributed apart from the crops in that figure.
+redistributed apart from the photos in those figures.
 
 The United States photos carry a Google watermark. They are used for training and evaluation
 as distributed in RDD2022, and are left out of every published figure.
 
-## Demo video
+## Media
 
-| | |
-|---|---|
-| File | [Rainwater-Filled Potholes on a Community Road.webm](https://commons.wikimedia.org/wiki/File:Rainwater-Filled_Potholes_on_a_Community_Road.webm) |
-| Author | Knowledge and philosophy (Wikimedia Commons user) |
-| Licence | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| Changes | trimmed, scaled down, detections drawn; `docs/images/demo.gif` is also CC BY-SA 4.0 |
+`docs/images/demo.gif` and `docs/images/errors.jpg` are made of RDD2022 test photos with boxes
+drawn on them, and are shared under CC BY-SA 4.0. Both were checked for readable faces and
+licence plates by an AI assistant, not by a person; one photo was left out for its plate.
+
+One openly licensed video was used only to test the video endpoint and is not distributed:
+[Rainwater-Filled Potholes on a Community Road.webm](https://commons.wikimedia.org/wiki/File:Rainwater-Filled_Potholes_on_a_Community_Road.webm),
+by Wikimedia Commons user "Knowledge and philosophy", CC BY-SA 4.0.
 
 ## Models
 

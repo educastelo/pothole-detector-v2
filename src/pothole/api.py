@@ -82,7 +82,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Pothole detector", version="2.0.0", lifespan=_lifespan)
-DEFAULT_THRESHOLD = float(os.environ.get("POTHOLE_THRESHOLD", "0.25"))
+# Best F1 on the validation split; tests/test_api.py keeps it equal to results/metrics.json.
+RELEASE_THRESHOLD = 0.308
+DEFAULT_THRESHOLD = float(os.environ.get("POTHOLE_THRESHOLD", RELEASE_THRESHOLD))
 Threshold = Annotated[float, Query(ge=0.01, le=1.0, description="Minimum score")]
 
 

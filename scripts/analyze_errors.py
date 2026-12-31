@@ -21,10 +21,21 @@ LIGHT = (("dark", 0, 85), ("normal", 85, 150), ("bright", 150, 256))
 GREEN, ORANGE = (60, 180, 60), (0, 150, 255)
 # United States photos carry a Google watermark; only the rest is shown in figures.
 SHOWN = ("India", "Japan", "Czech")
+# Counted in the numbers, but not shown: a licence plate is close to readable.
+PRIVATE = frozenset({"Japan_001180"})
 
 
 def bucket(value: float, table: tuple[tuple[str, float, float], ...]) -> str:
     return next(name for name, low, high in table if low <= value < high)
+
+
+def overlaps(box: Any, truth: Any) -> bool:
+    """Whether a detection touches an annotation without reaching the 0.5 IoU of a match."""
+    if len(truth) == 0:
+        return False
+    width = np.minimum(box[2], truth[:, 2]) - np.maximum(box[0], truth[:, 0])
+    height = np.minimum(box[3], truth[:, 3]) - np.maximum(box[1], truth[:, 1])
+    return bool(np.any((width > 0) & (height > 0)))
 
 
 def tile(sample: Any, truth: Any, found: Any, focus: Any, side: int = 320) -> Any:
@@ -81,8 +92,10 @@ def main() -> None:
             alarms[name][key][1] += 1
         false += [(-float(scores[i]), sample, truth, boxes, boxes[i]) for i in wrong]
 
+    touching = sum(overlaps(focus, truth) for _, _, truth, _, focus in false)
     result = {
         "threshold": threshold,
+        "false_positives": {"total": len(false), "touching_an_annotation": touching},
         "recall": {
             name: {k: {"found": f, "potholes": n, "recall": round(f / n, 4)}
                    for k, (f, n) in sorted(table.items())}
@@ -104,6 +117,8 @@ def main() -> None:
     ):
         chosen, seen = [], set()
         for _, sample, truth, boxes, focus in sorted(cases, key=lambda c: c[0]):
+            if sample.name in PRIVATE:
+                continue
             if sample.country in SHOWN and sample.group not in seen:
                 seen.add(sample.group)
                 chosen.append(tile(sample, truth, boxes, focus))
