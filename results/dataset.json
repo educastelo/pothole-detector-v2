@@ -110,14 +110,15 @@
       "hamming<=8": 1
     }
   },
-  "images_with_same_place_photo_in_train": {
+  "smallest_linked_inliers": 15,
+  "images_linked_to_train_by_the_splitting_matcher": {
     "this_split": {
       "val": 0.0,
       "test": 0.0
     },
     "random_split_for_comparison": {
-      "val": 0.5658,
-      "test": 0.5735
+      "val": 0.572,
+      "test": 0.5791
     }
   }
 }

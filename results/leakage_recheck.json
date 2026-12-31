@@ -49,6 +49,11 @@
       "potholes": 43
     }
   },
+  "test_images_by_strong_inliers": {
+    ">=14": 1414,
+    ">=20": 561,
+    ">=25": 362
+  },
   "removed_because_of_training_photo_alone": 1302,
   "share_of_test_images_removed": 0.4156
 }

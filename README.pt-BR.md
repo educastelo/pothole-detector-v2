@@ -2,15 +2,14 @@
 
 [English](README.md)
 
-Detector de buracos em fotos e vídeos curtos de vias, com uma avaliação feita para ser difícil de
-enganar: nenhum lugar aparece no treino e no teste ao mesmo tempo, todo número tem intervalo de
-confiança, e os resultados em que o modelo novo falha estão ao lado daqueles em que ele ganha.
+Detector de buracos em fotos e vídeos curtos de vias, avaliado com cuidado: a repetição de lugares
+entre treino e teste foi reduzida e medida, os resultados principais têm intervalo de confiança, e
+os casos em que o modelo novo falha estão ao lado daqueles em que ele ganha.
 
 ![Dez fotos de teste: anotações em verde, detecções em laranja](docs/images/demo.gif)
 
-*Dez fotos sorteadas (semente 0) entre as fotos de teste com buracos. Elas parecem melhores que o
-caso médio: no teste inteiro, o modelo encontra 39% dos buracos. Fotos: RDD2022, CC BY-SA 4.0, com
-caixas desenhadas.*
+*Dez fotos sorteadas (semente 0) entre as fotos de teste com buracos. No teste inteiro, o modelo
+encontra 41% dos buracos. Fotos: RDD2022, CC BY-SA 4.0, com caixas desenhadas.*
 
 ## O que a v1 dizia, por que não sustentava, o que mudou
 
@@ -22,52 +21,86 @@ real, sem nenhum resultado de teste no README. O registro do treino marcava mAP5
 
 - o resultado cai de 0,870 para 0,787 quando muda a borda cinza colocada em volta da imagem;
 - o intervalo de 95% vai de 0,63 a 1,00;
-- as fotos são de perto: o buraco mediano ocupa 6,9% da imagem, contra 0,6% no teste novo. Nas fotos
+- as fotos são de perto: o buraco mediano ocupa 6,9% da imagem, contra 0,7% no teste novo. Nas fotos
   de via examinadas, a v1 muitas vezes marcou céu e árvores com alta confiança.
 
-**O que mudou.** Dados públicos, um teste com 3.763 imagens e 937 buracos, divisão por lugar, limiar
-de decisão escolhido só na validação e um modelo pequeno o bastante para rodar em CPU.
+**O que mudou.** Dados públicos, um teste com 2.199 imagens e 612 buracos, uma divisão que mantém
+juntas as fotos do mesmo lugar até onde dá para reconhecê-las, limiar de decisão escolhido só na
+validação e um modelo pequeno o bastante para rodar em CPU.
 
 ## Resultados
 
 Mesmas imagens, mesmo código antes e depois da rede, IoU 0,5. Entre colchetes, intervalos de 95%
-por bootstrap (1.000 reamostragens de lugares inteiros, não de imagens isoladas).
+por bootstrap (1.000 reamostragens de grupos de fotos ligadas, não de imagens isoladas).
 
 | Conjunto de teste | Imagens / buracos | mAP50 da v1 | mAP50 da v2 | v2 − v1 (95%) |
 |---|---|---|---|---|
-| **Teste novo** (Índia, Japão, Tchéquia, EUA) | 3.763 / 937 | 0,007 [0,004; 0,016] | **0,404** [0,366; 0,466] | +0,358 a +0,453 |
+| **Teste novo** (Índia, Japão, Tchéquia, EUA) | 2.199 / 612 | 0,012 [0,007; 0,024] | **0,421** [0,372; 0,490] | +0,362 a +0,471 |
 | **País nunca visto** (China, moto) | 1.977 / 235 | 0,023 [0,001; 0,105] | 0,035 [0,003; 0,168] | −0,086 a +0,154 |
 | **Os 16 arquivos da v1** | 16 / 25 | **0,787** [0,629; 1,000] | 0,313 [0,173; 0,600] | −0,687 a −0,256 |
 
 - **Teste novo:** a v2 ganha com folga. A v1 foi treinada com fotos de perto, então isso mede mais a
   mudança de domínio do que a qualidade do treino dela.
 - **País nunca visto:** a v2 falha, e não há evidência de que supere a v1. Os 235 buracos vêm de só 5
-  lugares distintos, por isso o intervalo é largo.
+  grupos de fotos, por isso o intervalo é largo.
 - **Arquivos da v1:** a v1 é melhor no tipo de foto de perto para o qual foi treinada.
 
-No limiar de uso (0,308, melhor F1 na validação), no teste novo:
+### O teste foi corrigido após revisão
 
-| | v1 | v2 |
+A primeira versão desta página informava 0,404 em 3.763 imagens e dizia que nenhum lugar aparecia no
+treino e no teste. **Isso estava errado.** Uma revisão encontrou lugares repetidos que o método de
+comparação usado na divisão não tinha visto.
+
+Um método mais forte comparou então cada foto de teste com as mais parecidas do treino e da
+validação, e toda foto suspeita saiu: 1.564 imagens (42%), com 325 buracos. A regra foi registrada em
+commit antes de qualquer nota ser calculada no teste menor. Ela é rígida de propósito, então também retira
+fotos que só se parecem.
+
+| Versão do teste | Imagens / buracos | mAP50 da v2 |
 |---|---|---|
-| Precisão | 0,046 [0,033; 0,060] | 0,523 [0,453; 0,572] |
-| Recall | 0,074 [0,047; 0,137] | 0,394 [0,354; 0,480] |
-| Imagens sem buraco com alarme falso | 28,8% [26,5; 31,3] | 4,9% [3,8; 5,9] |
-| mAP50-95 | 0,003 [0,002; 0,006] | 0,171 [0,153; 0,212] |
+| Como publicado antes | 3.763 / 937 | 0,404 [0,366; 0,466] |
+| **Sem as fotos suspeitas (resultado principal)** | 2.199 / 612 | 0,421 [0,372; 0,490] |
+| Sem os grupos inteiros das suspeitas | 1.254 / 252 | 0,452 [0,360; 0,543] |
 
-Por país, a v2 chega a mAP50 de 0,505 no Japão (335 buracos), 0,375 na Índia (557), 0,383 nos EUA
-(20) e 0,071 na Tchéquia (25). Os dois últimos têm buracos de menos para conclusões firmes.
+Não há sinal de que os lugares repetidos tivessem inflado o resultado. O modelo não foi retreinado e
+nada foi escolhido com o teste, mas ele já foi avaliado mais de uma vez.
+
+### No limiar de uso
+
+Cada modelo usa o limiar de melhor F1 na validação: 0,167 na v1 e 0,308 na v2.
+
+| Teste novo | v1 | v2 |
+|---|---|---|
+| Precisão | 0,058 [0,040; 0,079] | 0,535 [0,471; 0,586] |
+| Recall | 0,090 [0,059; 0,162] | 0,412 [0,361; 0,510] |
+| Imagens sem buraco com alarme falso | 30,2% [26,9; 33,5] | 4,8% [3,6; 5,9] |
+| mAP50-95 | 0,004 [0,003; 0,010] | 0,178 [0,154; 0,224] |
+
+| v2 por país | Buracos | mAP50 |
+|---|---|---|
+| Japão | 263 | 0,508 [0,421; 0,595] |
+| Índia | 326 | 0,367 [0,219; 0,409] |
+| EUA | 9 | 0,348 [0,058; 0,790] |
+| Tchéquia | 14 | 0,168 [0,090; 0,409] |
+
+**Os buracos são concentrados.** Um único grupo de fotos ligadas, na Índia, tem 163 dos 612 (27%), e
+dois somam 42%. Só 170 dos 1.214 grupos têm buraco. Os intervalos já levam isso em conta. EUA e
+Tchéquia têm buracos de menos para qualquer conclusão.
 
 ### Onde falha
 
 ![Maiores buracos perdidos e falsos positivos mais confiantes](docs/images/errors.jpg)
 
-- **Seis em cada dez buracos passam despercebidos.** O recall é 0,31 acima de 96 px, 0,40 entre 32 e
-  96 px e 0,48 abaixo de 32 px. Os maiores perdidos da figura são, em sua maioria, caixas
+Estes recortes são contagens simples, sem intervalo.
+
+- **Seis em cada dez buracos passam despercebidos.** O recall é 0,30 acima de 96 px, 0,43 entre 32 e
+  96 px e 0,50 abaixo de 32 px. Os maiores perdidos da figura são, em sua maioria, caixas
   desenhadas sobre trechos inteiros de via danificada.
-- **Um terço dos 337 falsos positivos encosta em um buraco anotado** (110), com uma caixa que não
-  coincide o bastante para contar. Outros, na figura, são uma tampa de bueiro e uma rachadura.
-- **Luz:** o recall é parecido em fotos escuras (0,40) e normais (0,40). Fotos claras têm só 15
-  buracos.
+- **Falsos positivos:** de 219, 141 estão longe de qualquer anotação, 71 encostam em um buraco anotado
+  com uma caixa frouxa demais e 7 repetem um buraco já encontrado. A figura mostra também uma tampa de
+  bueiro e uma rachadura.
+- **Luz:** o recall é 0,45 em fotos escuras e 0,41 nas normais. Fotos claras têm só 8 buracos, todos
+  perdidos.
 
 A leitura da figura é de um assistente de IA, não de um engenheiro de vias. Tabelas:
 `results/errors.json`.
@@ -75,7 +108,7 @@ A leitura da figura é de um assistente de IA, não de um engenheiro de vias. Ta
 ### ONNX e velocidade
 
 A exportação não muda nada relevante: no teste novo, o ONNX Runtime em CPU e o PyTorch em GPU dão o
-mesmo mAP50 (0,404; diferença entre −0,0002 e +0,0002), a mesma precisão e o mesmo recall.
+mesmo mAP50 (0,421; diferença entre −0,0002 e +0,0002), a mesma precisão e o mesmo recall.
 
 Tempo por imagem, da foto decodificada às caixas finais, p50 / p95 em milissegundos:
 
@@ -85,9 +118,11 @@ Tempo por imagem, da foto decodificada às caixas finais, p50 / p95 em milissegu
 | v2, GPU (RTX 3060) | 8,2 / 8,4 | 8,7 / 9,1 |
 | v1, CPU, para referência | 249,4 / 256,6 | 169,8 / 175,7 |
 
-200 repetições após aquecimento, uma imagem por vez, em blocos curtos alternados. A máquina era
+200 repetições após aquecimento, uma imagem por vez, em blocos curtos alternados; sem
+intervalos. A máquina era
 dividida com outros trabalhos (carga média perto de 4 em 16 CPUs lógicas), então uma máquina livre
 pode ser mais rápida. O ONNX ajuda na CPU, não nesta GPU. Arquivos: `results/latency_*.json`.
+A linha da GPU exige `onnxruntime-gpu` no lugar de `onnxruntime`.
 
 ## Como rodar
 
@@ -107,11 +142,15 @@ curl -F file=@via.mp4 "http://127.0.0.1:8000/v1/video?render=true" -o anotado.we
 | | Limite |
 |---|---|
 | Imagem | JPEG ou PNG, 10 MB, 25 megapixels |
-| Vídeo | 50 MB, 30 segundos |
-| Trabalho | 2 pedidos por vez; os demais esperam até 30 s e então recebem 503 |
+| Vídeo | MP4, MOV, WebM, MKV ou AVI; 50 MB, 30 segundos, 1.800 quadros, 4K |
+| Processamento do vídeo | 60 segundos. Vídeos 4K longos pedem um `stride` maior; o vídeo gerado é reduzido a 1.280 px |
+| Envio | 60 segundos; interrompido assim que passa do limite de tamanho |
+| Carga | 2 pedidos por vez e mais 2 em espera por até 30 segundos; acima disso, 503 |
 
-O contêiner roda sem root, com disco somente leitura e 1,5 GB de memória. Não há autenticação:
-coloque-o atrás de um proxy antes de expor.
+O contêiner roda sem root nem privilégios extras, com disco somente leitura e 1,5 GB de memória.
+`scripts/stress_api.py` envia a ele arquivos grandes demais e pedidos simultâneos; na última execução ele
+continuou no ar, e a verificação de saúde sempre respondeu em menos de um segundo
+(`results/stress_api.json`). Não há autenticação: coloque-o atrás de um proxy antes de expor.
 
 ## Como funciona
 
@@ -120,7 +159,8 @@ flowchart LR
   A[RDD2022<br>27.823 imagens] --> B[Agrupar fotos do<br>mesmo lugar]
   B --> C[Treino]
   B --> D[Validação]
-  B --> E[Teste]
+  B --> L[Retirar fotos parecidas<br>com as do treino]
+  L --> E[Teste]
   A --> F[China: fora do treino]
   C --> G[YOLO11s]
   G --> D
@@ -135,16 +175,18 @@ flowchart LR
 **Divisão por lugar.** O RDD2022 tem muitas fotos do mesmo ponto, e a numeração dos arquivos é
 embaralhada, então dividir pelo nome não resolve. As fotos são agrupadas pelo conteúdo: vetores de
 imagem sugerem candidatas, pontos em comum com geometria coerente confirmam, e um hash perceptual pega
-quase cópias. Cada grupo vai inteiro para um lado.
+quase cópias. Cada grupo vai inteiro para um lado. Pelo mesmo método, uma divisão aleatória deixaria 58%
+das imagens de teste com foto do mesmo lugar no treino.
 
-| | Imagens de teste com foto do mesmo lugar no treino |
-|---|---|
-| Divisão aleatória | 57% |
-| Esta divisão | 0% |
+**Segunda conferência.** Esse método deixou escapar pares, então o resultado dele não serve de prova. O
+mais forte usa quatro vezes mais pontos e um corte de 14 pontos coerentes, alcançado por 9 de 20.000
+pares de países diferentes. Antes da retirada, ele achou 362 imagens de teste (10%) com 25 pontos ou
+mais, bem acima do visto entre países (no máximo 14). **O vazamento foi reduzido e medido, não provado
+igual a zero:** duas vistas muito diferentes do mesmo lugar ainda podem escapar.
 
-O 0% vale para os pares que o método reconhece; fotos muito diferentes de um mesmo lugar podem ter
-escapado. Em 21.600 pares de países diferentes, ele não fez nenhuma associação falsa. Um assistente de
-IA, não uma pessoa, olhou 24 pares próximos do limite e julgou que todos eram do mesmo lugar.
+Um assistente de IA, não uma pessoa, olhou 24 dos pares encontrados: 14 mostram claramente o mesmo lugar,
+8 são duvidosos e 2 parecem diferentes (`results/pair_review.csv`). A validação não foi limpa em
+relação ao treino, então os limiares podem estar um pouco otimistas.
 
 **Por que YOLO11s.** Tem 9,4 milhões de parâmetros, contra 20 milhões do YOLO11m da v1, e roda 2,7
 vezes mais rápido em CPU com ONNX Runtime: 16 imagens por segundo em vez de 6. O YOLO11n seria ainda mais
@@ -155,13 +197,17 @@ rápido, mas não foi treinado, então não se sabe a precisão dele aqui.
 
 ## Reproduzir
 
-Os comandos estão em [Reproduce](README.md#reproduce), no README em inglês. A divisão publicada
-fica em `results/split.csv`, e as versões das bibliotecas, em `results/environment.txt`. A comparação
-com a v1 exige também os pesos dela e seus 16 arquivos, que não são redistribuídos.
+Os comandos estão em [Reproduce](README.md#reproduce), no README em inglês, incluindo
+`python -m pothole.evaluate report`, que gera os números. A divisão publicada fica em
+`results/split.csv`, as fotos retiradas do teste em `results/test_exclusions.csv` e as versões das
+bibliotecas em `results/environment.txt`. Refazer o agrupamento dá uma divisão um pouco
+diferente, porque um piso que escondia 29 pares entre o teste e o resto foi corrigido depois
+(`results/floor_effect.json`). As linhas sobre a v1 não podem ser refeitas: os pesos dela
+e seus 16 arquivos não são redistribuídos.
 
 ## Limitações
 
-- Não use para decisões de segurança: ele perde a maioria dos buracos, e 48% das detecções estão
+- Não use para decisões de segurança: ele perde a maioria dos buracos, e 46% das detecções estão
   erradas.
 - Aprendeu com fotos de vias de quatro países. Espere resultados ruins em outros lugares, em fotos de
   perto e em estradas de terra.

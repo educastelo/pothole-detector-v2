@@ -280,6 +280,9 @@ def stage_report(args: argparse.Namespace) -> None:
             r: tally([n for n, why in reasons.items() if r in why])
             for r in ("strong", "light", "hash")
         },
+        "test_images_by_strong_inliers": {
+            f">={c}": len(set(near[inliers >= c, 0].tolist())) for c in (cut, 20, 25)
+        },
         "removed_because_of_training_photo_alone": len(
             {n for n, why in reasons.items()
              if any(by_name[o].split == "train" for _, o in why.values())}
@@ -298,7 +301,7 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=Path("results/split.csv"))
     parser.add_argument("--raw", type=Path, default=Path("data/raw"))
     parser.add_argument("--pairs", type=Path, default=Path("data/pairs"), help="embeddings")
-    parser.add_argument("--light", type=Path, default=Path("data/pairs15"), help="light matcher")
+    parser.add_argument("--light", type=Path, default=Path("data/pairs"), help="light matcher")
     parser.add_argument("--work", type=Path, default=Path("data/recheck"))
     parser.add_argument("--exclusions", type=Path, default=Path("results/test_exclusions.csv"))
     parser.add_argument("--out", type=Path, default=Path("results/leakage_recheck.json"))

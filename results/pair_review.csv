@@ -1,0 +1,25 @@
+test_photo,other_photo,inliers,same_place,judged_by
+United_States_000641,United_States_000215,18,yes,AI assistant
+India_000406,India_004969,15,yes,AI assistant
+Japan_008702,Japan_011788,14,unclear,AI assistant
+Czech_000792,Czech_001237,19,yes,AI assistant
+India_009027,India_000870,14,yes,AI assistant
+India_005343,India_008139,14,yes,AI assistant
+India_007912,India_000125,14,yes,AI assistant
+India_001291,India_004944,14,yes,AI assistant
+Czech_000887,Czech_002479,14,no,AI assistant
+Czech_003406,Czech_001558,15,unclear,AI assistant
+United_States_002165,United_States_000812,16,unclear,AI assistant
+India_002582,India_008998,19,yes,AI assistant
+India_001156,India_009148,40,yes,AI assistant
+Japan_007598,Japan_002806,20,unclear,AI assistant
+Czech_003407,Czech_002125,23,unclear,AI assistant
+India_006992,India_004455,23,unclear,AI assistant
+Czech_002748,Czech_002502,26,yes,AI assistant
+United_States_000515,United_States_003199,22,unclear,AI assistant
+India_003949,India_004225,38,yes,AI assistant
+Czech_000669,Czech_002091,29,yes,AI assistant
+India_001755,India_000118,45,yes,AI assistant
+United_States_000042,United_States_002727,26,yes,AI assistant
+India_000010,India_007634,23,unclear,AI assistant
+Czech_002592,Czech_001105,20,no,AI assistant

@@ -143,6 +143,17 @@ def matched_pairs(
     return [(index[str(names[i])], index[str(names[j])]) for i, j in pairs]
 
 
+def smallest_link(directory: Path) -> int:
+    """Lowest inlier count that really joined two photos; shows the cut that was in effect."""
+    lowest = []
+    for country in (*IN_DOMAIN, HELD_OUT):
+        with np.load(directory / f"{country}.npz") as data:
+            accepted = data["inliers"][data["inliers"] >= SPLIT_INLIERS]
+        if len(accepted):
+            lowest.append(int(accepted.min()))
+    return min(lowest)
+
+
 def assign_splits(samples: list[Sample], seed: int) -> list[Sample]:
     """Place whole groups so each country keeps its share of images and potholes.
 
@@ -333,12 +344,15 @@ def main() -> None:
     write_manifest(samples, args.manifest)
     write_yolo(samples, args.out, args.seed)
     report = audit(samples, hashes)
+    report["smallest_linked_inliers"] = smallest_link(args.pairs)
     splits = np.array([s.split for s in samples])
     # The usual image-level random split, for comparison: same sizes, shuffled labels.
     inside_index = np.flatnonzero(np.isin(splits, list(SPLIT_SHARES)))
     shuffled = splits.copy()
     shuffled[inside_index] = np.random.default_rng(args.seed).permutation(splits[inside_index])
-    report["images_with_same_place_photo_in_train"] = {
+    # The links found by the matcher that built the split: 0 here is by construction. The
+    # independent measurement is scripts/recheck_leakage.py.
+    report["images_linked_to_train_by_the_splitting_matcher"] = {
         "this_split": leakage(splits, pairs),
         "random_split_for_comparison": leakage(shuffled, pairs),
     }
