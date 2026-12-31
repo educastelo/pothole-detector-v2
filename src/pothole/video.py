@@ -57,6 +57,9 @@ def _open(path: Path, limits: VideoLimits) -> tuple[cv2.VideoCapture, float]:
     fps = capture.get(cv2.CAP_PROP_FPS)
     width = capture.get(cv2.CAP_PROP_FRAME_WIDTH)
     height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    if width < 1 or height < 1:
+        capture.release()
+        raise VideoError("video does not declare its size")
     if width * height > limits.max_pixels:
         capture.release()
         raise VideoError("video resolution is too large")
@@ -142,13 +145,18 @@ def process_video(
     current = None
     limits = limits or VideoLimits()
     deadline = time.monotonic() + limits.max_processing_seconds
+
+    def check_time() -> None:
+        # Checked between frames: one call into FFmpeg or the network cannot be interrupted.
+        if time.monotonic() > deadline:
+            raise VideoError(
+                f"video takes more than {limits.max_processing_seconds:g} s to process; "
+                "send a shorter or smaller one, or use a larger stride"
+            )
+
     try:
         for index, fps, seconds, frame in iter_frames(path, limits):
-            if time.monotonic() > deadline:
-                raise VideoError(
-                    f"video takes more than {limits.max_processing_seconds:g} s to process; "
-                    "send a shorter or smaller one, or use a larger stride"
-                )
+            check_time()
             if index % stride == 0:
                 current = detector(frame, conf)
                 results.append(FrameResult(index, seconds, current))
@@ -165,6 +173,7 @@ def process_video(
                 # one is due, or an uneven video would play too fast.
                 due = round(seconds * fps)
                 while previous is not None and written < due:
+                    check_time()  # one long gap can mean thousands of repeated frames
                     writer.write(previous)
                     written += 1
                 previous = _shrink(draw(frame, current))

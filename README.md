@@ -45,25 +45,37 @@ intervals (1,000 resamples of groups of linked photos, not of single images).
   from only 5 groups of photos, so the interval is wide.
 - **v1's own files:** v1 is better on the kind of close-up it was trained for.
 
-### The test was corrected after review
+### The test was corrected after a review
 
-The first version of this page reported 0.404 on 3,763 images and said that no place appeared in
-both training and test. **That was wrong.** A review found repeated places that the matcher behind
-the split had missed.
+The first evaluation, before this page was published, gave 0.404 on 3,763 images and assumed that
+no place appeared in both training and test. **That was wrong.** A review found repeated places that
+the matcher behind the split had missed.
 
 A stronger matcher then compared each test photo with its closest training and validation photos,
-and every suspect was removed: 1,564 images (42%), with 325 potholes. The rule was committed
-before any score was computed on the smaller test. It is strict on purpose, so it also removes
-photos that only look alike.
+and the suspects it found were removed: 1,564 images (42%), with 325 potholes. The rule was
+committed before any score was computed on the smaller test. It is strict on purpose, so it also
+removes photos that only look alike.
 
-| Version of the test | Images / potholes | v2 mAP50 |
-|---|---|---|
-| As first published | 3,763 / 937 | 0.404 [0.366, 0.466] |
-| **Suspect photos removed (main result)** | 2,199 / 612 | 0.421 [0.372, 0.490] |
-| Whole groups of the suspects removed | 1,254 / 252 | 0.452 [0.360, 0.543] |
+**This reduces the repetition; it does not eliminate it.** An independent search, along a path the first one did
+not follow, still found at least 41 test photos (11 with potholes) of a place that is also in
+training or validation (`results/test_residual_matches.csv`). The main result was frozen
+before that and keeps them; one row below shows the score without them.
 
-There is no sign that the repeated places had inflated the result. The model was not retrained, and
-nothing was chosen with the test, but it has now been scored more than once.
+| Version of the test | Images / potholes | Potholes from India / Japan | v2 mAP50 |
+|---|---|---|---|
+| First evaluation | 3,763 / 937 | 59% / 36% | 0.404 [0.366, 0.466] |
+| **Suspects found were removed (main result)** | 2,199 / 612 | 53% / 43% | 0.421 [0.372, 0.490] |
+| Also without the 41 found later | 2,158 / 593 | 54% / 42% | 0.411 [0.357, 0.477] |
+| Whole groups of the suspects removed | 1,254 / 252 | 8% / 87% | 0.452 [0.360, 0.543] |
+
+- **The rows are not directly comparable.** Each removal also changes the mix of countries, and v2 does better in Japan
+  than in India. The last row is almost only Japan.
+- **Other photos of a suspect's group can remain** in the main test. Only the last row removes them.
+- **Did the repeated places inflate the score?** We saw no inflation in the total; in India the
+  evidence is inconclusive.
+
+The model was not retrained, and nothing was chosen with the test, but it has now been scored more
+than once.
 
 ### At the operating threshold
 
@@ -143,12 +155,16 @@ curl -F file=@road.mp4 "http://127.0.0.1:8000/v1/video?render=true" -o annotated
 | Video | MP4, MOV, WebM, MKV or AVI; 50 MB, 30 seconds, 1,800 frames, 4K |
 | Video processing | 60 seconds. Long 4K videos need a larger `stride`; the rendered video is reduced to 1,280 px |
 | Upload | 60 seconds; cut off as soon as it passes the size limit |
-| Load | 2 requests at a time and 2 more waiting up to 30 seconds; beyond that, a 503 |
+| Load | 2 requests at a time and 2 more waiting up to 30 seconds; beyond that, a 503. A place is taken only when the whole file has arrived |
+| Slow connections | closed after 5 seconds without data; up to 64 uploads and 200 MB in progress |
 
 The container runs without root or extra privileges, with a read-only disk and 1.5 GB of memory.
 `scripts/stress_api.py` sends oversized and simultaneous uploads to it; in the last run it stayed
 up and the health check always answered in under a second (`results/stress_api.json`). There is no
-authentication: put it behind a proxy before exposing it.
+authentication and no limit per client, so one client can still fill the queue: put it behind a proxy
+before exposing it. Uploads without `Content-Length` are accepted and counted as they arrive. The 60-second
+limit for videos is checked between frames, and OpenCV may decode an oversized frame before it can be
+refused; the memory limit of the container is the last barrier.
 
 ## How it works
 
@@ -179,8 +195,9 @@ catches near-copies. Whole groups go to one side. With the same matcher, a rando
 **Second check.** That matcher missed pairs, so its own result cannot be the proof. The
 stronger one uses four times the keypoints and a cut of 14 agreeing points, which 9 of 20,000 pairs
 from different countries reached. Before the removal it found 362 test images (10%) with 25 points or
-more, well above anything seen between countries (at most 14). **Leakage was reduced and
-measured, not proven to be zero:** two very different views of one place can still escape.
+more. Between countries the maximum was 14; among 20,000 random pairs of the same country, 37 reached
+the cut and the maximum was 30, and some of those may be the same place. **Leakage was reduced and
+measured, not eliminated:** a later search still found at least 41 test photos, listed above.
 
 An AI assistant, not a person, looked at 24 of the pairs found: 14 clearly show the same place, 8 are
 unclear and 2 look different (`results/pair_review.csv`). Validation was not cleaned

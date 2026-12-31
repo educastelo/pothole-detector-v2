@@ -18,7 +18,8 @@ Collected on 2026-12-31. Licences were read at the source, not from third-party 
 authors' README says the images are CC BY-SA 4.0; the Figshare API returns an empty licence
 field. Both named licences allow use, modification and redistribution with attribution. This
 project follows the stricter one: the figures that contain RDD2022 photos (`docs/images/`)
-and the derived list `results/split.csv` are shared under CC BY-SA 4.0. No dataset image is
+and the derived lists (`split.csv`, `test_exclusions.csv`, `test_residual_matches.csv` and
+`pair_review.csv` in `results/`) are shared under CC BY-SA 4.0. No dataset image is
 redistributed apart from the photos in those figures.
 
 The United States photos carry a Google watermark. They are used for training and evaluation

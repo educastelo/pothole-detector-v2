@@ -45,25 +45,37 @@ por bootstrap (1.000 reamostragens de grupos de fotos ligadas, não de imagens i
   grupos de fotos, por isso o intervalo é largo.
 - **Arquivos da v1:** a v1 é melhor no tipo de foto de perto para o qual foi treinada.
 
-### O teste foi corrigido após revisão
+### O teste foi corrigido após uma revisão
 
-A primeira versão desta página informava 0,404 em 3.763 imagens e dizia que nenhum lugar aparecia no
-treino e no teste. **Isso estava errado.** Uma revisão encontrou lugares repetidos que o método de
-comparação usado na divisão não tinha visto.
+A primeira avaliação, anterior à publicação desta página, deu 0,404 em 3.763 imagens e supunha que
+nenhum lugar aparecia no treino e no teste. **Isso estava errado.** Uma revisão encontrou lugares
+repetidos que o método de comparação usado na divisão não tinha visto.
 
 Um método mais forte comparou então cada foto de teste com as mais parecidas do treino e da
-validação, e toda foto suspeita saiu: 1.564 imagens (42%), com 325 buracos. A regra foi registrada em
-commit antes de qualquer nota ser calculada no teste menor. Ela é rígida de propósito, então também retira
-fotos que só se parecem.
+validação, e as suspeitas encontradas saíram: 1.564 imagens (42%), com 325 buracos. A regra foi
+registrada em commit antes de qualquer nota ser calculada no teste menor. Ela é rígida de propósito,
+então também retira fotos que só se parecem.
 
-| Versão do teste | Imagens / buracos | mAP50 da v2 |
-|---|---|---|
-| Como publicado antes | 3.763 / 937 | 0,404 [0,366; 0,466] |
-| **Sem as fotos suspeitas (resultado principal)** | 2.199 / 612 | 0,421 [0,372; 0,490] |
-| Sem os grupos inteiros das suspeitas | 1.254 / 252 | 0,452 [0,360; 0,543] |
+**Isso reduz a repetição, não a elimina.** Uma busca independente, por um caminho que a primeira não seguiu, ainda achou
+pelo menos 41 fotos de teste (11 com buraco) de um lugar que também está no treino ou na validação
+(`results/test_residual_matches.csv`). O resultado principal foi congelado antes disso e as mantém;
+uma linha abaixo mostra a nota sem elas.
 
-Não há sinal de que os lugares repetidos tivessem inflado o resultado. O modelo não foi retreinado e
-nada foi escolhido com o teste, mas ele já foi avaliado mais de uma vez.
+| Versão do teste | Imagens / buracos | Buracos da Índia / do Japão | mAP50 da v2 |
+|---|---|---|---|
+| Primeira avaliação | 3.763 / 937 | 59% / 36% | 0,404 [0,366; 0,466] |
+| **Sem as suspeitas encontradas (resultado principal)** | 2.199 / 612 | 53% / 43% | 0,421 [0,372; 0,490] |
+| Também sem as 41 achadas depois | 2.158 / 593 | 54% / 42% | 0,411 [0,357; 0,477] |
+| Sem os grupos inteiros das suspeitas | 1.254 / 252 | 8% / 87% | 0,452 [0,360; 0,543] |
+
+- **As linhas não são diretamente comparáveis.** Cada retirada também muda a mistura de países, e a v2 vai melhor no
+  Japão do que na Índia. A última linha é quase só Japão.
+- **Outras fotos do grupo de uma suspeita podem restar** no teste principal. Só a última linha as retira.
+- **Os lugares repetidos inflaram a nota?** Não vimos inflação no total; na Índia, o resultado é
+  inconclusivo.
+
+O modelo não foi retreinado e nada foi escolhido com o teste, mas ele já foi avaliado mais de uma
+vez.
 
 ### No limiar de uso
 
@@ -145,12 +157,16 @@ curl -F file=@via.mp4 "http://127.0.0.1:8000/v1/video?render=true" -o anotado.we
 | Vídeo | MP4, MOV, WebM, MKV ou AVI; 50 MB, 30 segundos, 1.800 quadros, 4K |
 | Processamento do vídeo | 60 segundos. Vídeos 4K longos pedem um `stride` maior; o vídeo gerado é reduzido a 1.280 px |
 | Envio | 60 segundos; interrompido assim que passa do limite de tamanho |
-| Carga | 2 pedidos por vez e mais 2 em espera por até 30 segundos; acima disso, 503 |
+| Carga | 2 pedidos por vez e mais 2 em espera por até 30 segundos; acima disso, 503. A vaga só é ocupada quando o arquivo chega inteiro |
+| Conexões lentas | encerradas após 5 segundos sem dados; até 64 envios e 200 MB em andamento |
 
 O contêiner roda sem root nem privilégios extras, com disco somente leitura e 1,5 GB de memória.
 `scripts/stress_api.py` envia a ele arquivos grandes demais e pedidos simultâneos; na última execução ele
 continuou no ar, e a verificação de saúde sempre respondeu em menos de um segundo
-(`results/stress_api.json`). Não há autenticação: coloque-o atrás de um proxy antes de expor.
+(`results/stress_api.json`). Não há autenticação nem limite por cliente, então um só cliente ainda pode
+encher a fila: coloque-o atrás de um proxy antes de expor. Envios sem `Content-Length` são aceitos e contados
+enquanto chegam. O limite de 60 segundos dos vídeos é verificado entre quadros, e o OpenCV pode decodificar um quadro grande demais
+antes que ele seja recusado; o limite de memória do contêiner é a última barreira.
 
 ## Como funciona
 
@@ -181,8 +197,9 @@ das imagens de teste com foto do mesmo lugar no treino.
 **Segunda conferência.** Esse método deixou escapar pares, então o resultado dele não serve de prova. O
 mais forte usa quatro vezes mais pontos e um corte de 14 pontos coerentes, alcançado por 9 de 20.000
 pares de países diferentes. Antes da retirada, ele achou 362 imagens de teste (10%) com 25 pontos ou
-mais, bem acima do visto entre países (no máximo 14). **O vazamento foi reduzido e medido, não provado
-igual a zero:** duas vistas muito diferentes do mesmo lugar ainda podem escapar.
+mais. Entre países, o máximo foi 14; em 20.000 pares sorteados no mesmo país, 37 alcançaram o corte e o
+máximo foi 30, e parte deles pode ser o mesmo lugar. **O vazamento foi reduzido e medido, não eliminado:**
+uma busca posterior ainda achou pelo menos 41 fotos de teste, listadas acima.
 
 Um assistente de IA, não uma pessoa, olhou 24 dos pares encontrados: 14 mostram claramente o mesmo lugar,
 8 são duvidosos e 2 parecem diferentes (`results/pair_review.csv`). A validação não foi limpa em

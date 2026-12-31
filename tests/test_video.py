@@ -108,3 +108,13 @@ def test_truncated_output_is_an_error(tmp_path: Path) -> None:
     path.write_bytes(b"\x1aE\xdf\xa3")
     with pytest.raises(RuntimeError, match="incomplete"):
         video._check_complete(path, 30)
+
+
+def test_time_limit_also_covers_repeated_frames(backend, source, tmp_path, monkeypatch) -> None:
+    """Two frames far apart make the writer repeat the first one many times."""
+    clock = iter(range(1000))
+    monkeypatch.setattr(video.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(video.cv2, "VideoCapture", Capture)
+    limits = VideoLimits(max_processing_seconds=6)  # 6 readings of the clock
+    with pytest.raises(VideoError, match="to process"):
+        process_video(source, PotholeDetector(backend), 0.5, 1, limits, tmp_path / "o.webm")

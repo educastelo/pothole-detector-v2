@@ -153,30 +153,79 @@ def test_chunked_upload_above_the_limit_gets_413(client) -> None:
     assert client.post("/v1/image", content=body(), headers=headers).status_code == 413
 
 
-def test_slow_upload_and_too_many_uploads_are_refused() -> None:
-    async def scenario() -> tuple[int, list[int]]:
+def test_small_chunked_upload_is_accepted(client) -> None:
+    def body():
+        yield b'--b\r\nContent-Disposition: form-data; name="file"; filename="a"\r\n\r\n'
+        yield encoded()
+        yield b"\r\n--b--\r\n"
+
+    headers = {"content-type": "multipart/form-data; boundary=b"}
+    response = client.post("/v1/image", content=body(), headers=headers)
+    assert "content-length" not in response.request.headers
+    assert response.status_code == 200
+
+
+SCOPE = {"type": "http", "method": "POST", "path": "/up", "headers": []}
+
+
+async def stalled():
+    await asyncio.sleep(60)
+
+
+async def whole_body():
+    return {"type": "http.request", "body": b"x", "more_body": False}
+
+
+def test_stalled_uploads_do_not_take_the_place_of_complete_ones() -> None:
+    async def scenario() -> tuple[int, int]:
+        served = 0
+
+        async def endpoint(scope, receive, send):
+            nonlocal served
+            await receive()
+            served += 1
+
+        guard = UploadLimits(endpoint, {"/up": 10}, max_active=1, max_silence=0.2)
+        idle = [asyncio.create_task(guard(SCOPE, stalled, None)) for _ in range(4)]
+        await asyncio.sleep(0.05)
+        await guard(SCOPE, whole_body, None)
+        results = await asyncio.gather(*idle, return_exceptions=True)
+        assert [e.status_code for e in results] == [408] * 4
+        assert (guard._active, guard._receiving, guard._stored) == (0, 0, 0)
+        return served, len(results)
+
+    assert asyncio.run(scenario()) == (1, 4)
+
+
+def test_work_connections_and_storage_are_limited() -> None:
+    async def scenario() -> list[int]:
+        statuses: list[int] = []
+        gate = asyncio.Event()
+
         async def endpoint(scope, receive, send):
             await receive()
-
-        async def stalled():
-            await asyncio.sleep(60)
-
-        statuses: list[int] = []
+            await gate.wait()
 
         async def send(message):
             if message["type"] == "http.response.start":
                 statuses.append(message["status"])
 
-        scope = {"type": "http", "method": "POST", "path": "/up", "headers": []}
-        guard = UploadLimits(endpoint, {"/up": 10}, max_active=1, max_seconds=0.2)
-        first = asyncio.create_task(guard(scope, stalled, send))
+        working = UploadLimits(endpoint, {"/up": 10}, max_active=1)
+        first = asyncio.create_task(working(SCOPE, whole_body, send))
         await asyncio.sleep(0.05)
-        await guard(scope, stalled, send)
-        with pytest.raises(HTTPException) as error:
-            await first
-        return error.value.status_code, statuses
+        await working(SCOPE, whole_body, send)
+        gate.set()
+        await first
 
-    assert asyncio.run(scenario()) == (408, [503])
+        crowded = UploadLimits(endpoint, {"/up": 10}, max_receiving=0)
+        await crowded(SCOPE, whole_body, send)
+
+        full = UploadLimits(endpoint, {"/up": 10}, max_stored=0)
+        with pytest.raises(HTTPException) as error:
+            await full(SCOPE, whole_body, send)
+        return [*statuses, error.value.status_code]
+
+    assert asyncio.run(scenario()) == [503, 503, 503]
 
 
 def test_image_is_decoded_inside_the_slot(client, monkeypatch) -> None:

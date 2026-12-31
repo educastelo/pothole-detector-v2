@@ -54,6 +54,6 @@
     ">=20": 561,
     ">=25": 362
   },
-  "removed_because_of_training_photo_alone": 1302,
+  "removed_images_linked_to_a_training_photo": 1366,
   "share_of_test_images_removed": 0.4156
 }

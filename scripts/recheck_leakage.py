@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -74,6 +75,40 @@ def candidates(samples: list, embeddings: np.ndarray) -> np.ndarray:
     return np.concatenate(pairs)
 
 
+def extract_all(samples: list, photos: np.ndarray, work: Path, workers: int) -> None:
+    """Features of the photos at these indices, kept on disk because they do not fit in RAM."""
+    work.mkdir(parents=True, exist_ok=True)
+    # One row per photo of the manifest; -1 marks photos not extracted yet, so it resumes.
+    counts_file = work / "counts.npy"
+    mode = "r+" if counts_file.exists() else "w+"
+    points = np.lib.format.open_memmap(
+        work / "points.npy", mode, np.float32, (len(samples), FEATURES, 2)
+    )
+    packed = np.lib.format.open_memmap(
+        work / "descriptors.npy", mode, np.uint8, (len(samples), FEATURES, 128)
+    )
+    counts = np.load(counts_file) if mode == "r+" else np.full(len(samples), -1)
+    missing = photos[counts[photos] < 0]
+    print(f"{len(missing)} photos to extract", flush=True)
+    cv2.setNumThreads(1)
+    with ThreadPoolExecutor(workers) as pool:
+        # Small batches: pool.map would otherwise keep every finished result in memory.
+        for start in range(0, len(missing), 64):
+            rows = missing[start : start + 64]
+            for row, (p, d, n) in zip(
+                rows, pool.map(extract, [samples[i].path for i in rows]), strict=True
+            ):
+                points[row], packed[row], counts[row] = p, d, n
+            if start % 2560 == 0:
+                points.flush()
+                packed.flush()
+                np.save(counts_file, counts)
+                print(f"{start}/{len(missing)}", flush=True)
+    points.flush()
+    packed.flush()
+    np.save(counts_file, counts)
+
+
 def stage_pairs(args: argparse.Namespace) -> None:
     """Choose candidates and controls, then extract features of every photo involved."""
     samples = [s for s in read_manifest(args.manifest, args.raw) if s.country in IN_DOMAIN]
@@ -107,38 +142,8 @@ def stage_pairs(args: argparse.Namespace) -> None:
     control, control_same = drawn[~same][:CONTROL_PAIRS], drawn[same][:CONTROL_PAIRS]
 
     photos = np.unique(np.concatenate([near, control, control_same]))
-    args.work.mkdir(parents=True, exist_ok=True)
-    # One row per photo of the manifest; -1 marks photos not extracted yet, so it resumes.
-    counts_file = args.work / "counts.npy"
-    mode = "r+" if counts_file.exists() else "w+"
-    points = np.lib.format.open_memmap(
-        args.work / "points.npy", mode, np.float32, (len(samples), FEATURES, 2)
-    )
-    packed = np.lib.format.open_memmap(
-        args.work / "descriptors.npy", mode, np.uint8, (len(samples), FEATURES, 128)
-    )
-    counts = np.load(counts_file) if mode == "r+" else np.full(len(samples), -1)
-    missing = photos[counts[photos] < 0]
-    print(
-        f"{len(near)} candidate pairs, {len(photos)} photos, {len(missing)} to extract", flush=True
-    )
-    cv2.setNumThreads(1)
-    with ThreadPoolExecutor(args.workers) as pool:
-        # Small batches: pool.map would otherwise keep every finished result in memory.
-        for start in range(0, len(missing), 64):
-            rows = missing[start : start + 64]
-            for row, (p, d, n) in zip(
-                rows, pool.map(extract, [samples[i].path for i in rows]), strict=True
-            ):
-                points[row], packed[row], counts[row] = p, d, n
-            if start % 2560 == 0:
-                points.flush()
-                packed.flush()
-                np.save(counts_file, counts)
-                print(f"{start}/{len(missing)}", flush=True)
-    points.flush()
-    packed.flush()
-    np.save(counts_file, counts)
+    print(f"{len(near)} candidate pairs, {len(photos)} photos", flush=True)
+    extract_all(samples, photos, args.work, args.workers)
     np.savez(
         args.work / "pairs.npz", near=near, control=control, control_same=control_same,
         names=np.array([s.name for s in samples]),
@@ -213,9 +218,12 @@ def stage_report(args: argparse.Namespace) -> None:
     cut = next(c for c in range(8, 1000) if int((control >= c).sum()) <= allowed)
 
     reasons: dict[str, dict[str, tuple[int, str]]] = {}
+    linked_to_train: set[str] = set()
 
     def add(test: str, other: str, reason: str, value: int) -> None:
         kept = reasons.setdefault(test, {})
+        if by_name[other].split == "train":
+            linked_to_train.add(test)
         if reason not in kept or (value > kept[reason][0]) == (reason != "hash"):
             kept[reason] = (value, other)
 
@@ -243,13 +251,16 @@ def stage_report(args: argparse.Namespace) -> None:
         add(test[i].name, other[j].name, "hash", distance)
 
     fields = [f"{r}_{c}" for r in ("strong", "light", "hash") for c in ("value", "photo")]
-    with args.exclusions.open("w", newline="") as handle:
+    # Complete or absent: a shortened list would silently put suspects back in the test.
+    partial = args.exclusions.with_name(f"{args.exclusions.name}.{os.getpid()}.partial")
+    with partial.open("w", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(["name", "group", "potholes", *fields])
         for name in sorted(reasons):
             cells = [v for r in ("strong", "light", "hash") for v in reasons[name].get(r, ("", ""))]
             sample = by_name[name]
             writer.writerow([name, sample.group, len(sample.boxes), *cells])
+    partial.replace(args.exclusions)
 
     def tally(chosen: list[str]) -> dict[str, int]:
         return {
@@ -283,10 +294,7 @@ def stage_report(args: argparse.Namespace) -> None:
         "test_images_by_strong_inliers": {
             f">={c}": len(set(near[inliers >= c, 0].tolist())) for c in (cut, 20, 25)
         },
-        "removed_because_of_training_photo_alone": len(
-            {n for n, why in reasons.items()
-             if any(by_name[o].split == "train" for _, o in why.values())}
-        ),
+        "removed_images_linked_to_a_training_photo": len(linked_to_train),
         "share_of_test_images_removed": round(len(reasons) / len(test), 4),
     }  # fmt: skip
     args.out.write_text(json.dumps(result, indent=2) + "\n")

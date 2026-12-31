@@ -149,22 +149,47 @@ def evaluate(path: Path, samples: Sequence[Sample]) -> Evaluation:
 def read_exclusions(path: Path) -> tuple[set[str], set[str]]:
     """Test photos removed by ``scripts/recheck_leakage.py``, and the groups they belong to."""
     if not path.exists():
-        return set(), set()
+        raise SystemExit(
+            f"{path} is missing: it lists the test photos to leave out. "
+            "Restore it from the repository or run scripts/recheck_leakage.py"
+        )
     with path.open(newline="") as handle:
         rows = list(csv.DictReader(handle))
     return {r["name"] for r in rows}, {r["group"] for r in rows}
 
 
+def read_residual(path: Path) -> set[str]:
+    """Photos of the reviewed test that a later search still matched; see the script there."""
+    if not path.exists():
+        return set()
+    with path.open(newline="") as handle:
+        return {r["name"] for r in csv.DictReader(handle)}
+
+
+def check_same_weights(files: Sequence[Path]) -> None:
+    """A threshold chosen for one model means nothing for the scores of another."""
+    weights = {str(path): read_source(path).split(", ", 1)[1] for path in files}
+    if len(set(weights.values())) > 1:
+        lines = "\n".join(f"  {path}: {name}" for path, name in weights.items())
+        raise SystemExit(f"predictions come from different weights:\n{lines}")
+
+
 def subsets_of(
-    name: str, samples: list[Sample], excluded: set[str], excluded_groups: set[str]
+    name: str,
+    samples: list[Sample],
+    excluded: set[str],
+    excluded_groups: set[str],
+    residual: set[str],
 ) -> dict[str, list[Sample]]:
-    """``test`` is the reviewed set; the set as first published stays next to it."""
+    """``test`` is the reviewed set; the set of the first evaluation stays next to it."""
     if name != "test":
         return {name: samples}
     clean = [s for s in samples if s.name not in excluded]
     subsets = {"test": clean}
     if excluded:
-        subsets["test_as_first_published"] = samples
+        subsets["test_first_evaluation"] = samples
+        if residual:
+            subsets["test_without_residual_matches"] = [s for s in clean if s.name not in residual]
         subsets["test_without_suspect_groups"] = [
             s for s in samples if s.group not in excluded_groups
         ]
@@ -179,10 +204,13 @@ def concentration(samples: Sequence[Sample]) -> dict[str, Any]:
         (x2 - x1) * (y2 - y1) / (s.width * s.height) for s in samples for x1, y1, x2, y2 in s.boxes
     ]
     groups: Counter[str] = Counter()
+    countries: Counter[str] = Counter()
     for s in samples:
         groups[s.group] += len(s.boxes)
+        countries[s.country] += len(s.boxes)
     return {
         "median_pothole_share_of_image": round(float(np.median(shares)), 4) if shares else None,
+        "potholes_by_country": dict(sorted(countries.items())),
         "potholes_in_largest_groups": [n for _, n in groups.most_common(3)],
     }
 
@@ -240,6 +268,7 @@ def main() -> None:
     report = commands.add_parser("report")
     report.add_argument("--sets", nargs="+", default=["test", "ood"])
     report.add_argument("--exclusions", type=Path, default=Path("results/test_exclusions.csv"))
+    report.add_argument("--residual", type=Path, default=Path("results/test_residual_matches.csv"))
     report.add_argument("--out", type=Path, default=Path("results/metrics.json"))
     for sub in (run, report):
         add_data_arguments(sub)
@@ -268,12 +297,15 @@ def main() -> None:
         "bootstrap_samples": BOOTSTRAP_SAMPLES,
         "thresholds": {**thresholds, "chosen_on": "val, best F1 at IoU 0.5"},
     }
+    for m in models:
+        check_same_weights([f for f in (file_of(m, s) for s in ("val", *args.sets)) if f.exists()])
     excluded, excluded_groups = read_exclusions(args.exclusions)
+    residual = read_residual(args.residual)
     for name in args.sets:
         samples = samples_of(name)
         available = [m for m in models if file_of(m, name).exists()]
         whole = {m: load_predictions(file_of(m, name), samples) for m in available}
-        for label, subset in subsets_of(name, samples, excluded, excluded_groups).items():
+        for label, subset in subsets_of(name, samples, excluded, excluded_groups, residual).items():
             chosen = {s.name for s in subset}
             rows, draws = {}, {}
             for model in available:

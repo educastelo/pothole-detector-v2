@@ -14,6 +14,7 @@ Perceptual hashing alone is not enough: it only catches almost identical frames.
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -142,14 +143,14 @@ def main() -> None:
         pairs_file = args.out / f"{country}.npz"
         if args.stage == "embed" and not embedding_file.exists():
             # Written under another name first: a half-written file would pass for a finished one.
-            partial = args.out / f"{country}.partial.npy"
+            partial = args.out / f"{country}.{os.getpid()}.partial.npy"
             np.save(partial, embed(paths, args.device))
             partial.replace(embedding_file)
         elif args.stage == "verify" and not pairs_file.exists():
             pairs = candidate_pairs(np.load(embedding_file))
             counts = verify(paths, pairs, args.workers)
             names = np.array([p.stem for p in paths])
-            partial = args.out / f"{country}.partial.npz"
+            partial = args.out / f"{country}.{os.getpid()}.partial.npz"
             np.savez_compressed(partial, names=names, pairs=pairs, inliers=counts)
             partial.replace(pairs_file)
             print(

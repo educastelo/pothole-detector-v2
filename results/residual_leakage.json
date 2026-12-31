@@ -1,0 +1,9 @@
+{
+  "pairs_examined": 2900,
+  "cut": 20,
+  "images": 41,
+  "images_with_potholes": 11,
+  "potholes": 19,
+  "share_of_reviewed_test": 0.0186,
+  "max_inliers": 165
+}

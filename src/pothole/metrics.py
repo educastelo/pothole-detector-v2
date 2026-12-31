@@ -86,6 +86,9 @@ class Evaluation:
     def average_precision(self, weights: Array | None = None) -> Array:
         """AP per IoU threshold (101-point interpolation).
 
+        Detections with exactly the same score keep the order of the image list, as in the
+        COCO tools. In the published test both extreme orders give the same mAP50.
+
         ``weights`` says how many times each image occurs in a bootstrap resample.
         """
         if weights is None:

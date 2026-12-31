@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import subprocess
 import tempfile
 import threading
@@ -55,6 +56,30 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("results/stress_api.json"))
     args = parser.parse_args()
     report: dict[str, Any] = {}
+
+    def stalled_connections(photo: bytes, count: int) -> None:
+        """Connections that announce an upload and go silent must not block a real one."""
+        address = httpx.URL(args.base)
+        head = (
+            b"POST /v1/image HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000\r\n"
+            b"Content-Type: multipart/form-data; boundary=x\r\n\r\n--x\r\n"
+        )
+        sockets = [
+            socket.create_connection((address.host, address.port or 80)) for _ in range(count)
+        ]
+        for connection in sockets:
+            connection.sendall(head)
+        time.sleep(1)
+        start = time.monotonic()
+        attack(f"one photo while {count} connections are stalled", "/v1/image", [photo])
+        replies = []
+        for connection in sockets:
+            connection.settimeout(90)
+            replies.append(connection.recv(200).split(b"\r\n")[0].decode())
+            connection.close()
+        entry = report[f"one photo while {count} connections are stalled"]
+        entry["stalled_connections_got"] = dict(Counter(replies))
+        entry["stalled_connections_closed_after_s"] = round(time.monotonic() - start + 1, 1)
 
     def attack(name: str, path: str, bodies: list[bytes]) -> None:
         def send(body: bytes) -> tuple[str, float, str]:
@@ -104,6 +129,8 @@ def main() -> None:
     attack("300 MB body", "/v1/video", [bytes(300 * 2**20)])
     attack("2 videos in 4K, every frame, rendered", "/v1/video?render=true&stride=1", [video] * 2)
     attack("45 photos at once", "/v1/image", [photo] * 45)
+    stalled_connections(photo, 4)
+    stalled_connections(photo, 40)
     attack("one ordinary photo afterwards", "/v1/image", [photo])
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     bad = [
@@ -111,7 +138,7 @@ def main() -> None:
         for name, r in report.items()
         if r["container_restarts"] or not r["still_running"] or r["health_check_failures"]
         or r["slowest_health_check_s"] > HEALTH_LIMIT
-        or "500" in r["answers"]
+        or "500" in r["answers"] or ("one" in name and r["answers"] != {"200": 1})
     ]  # fmt: skip
     if bad:
         raise SystemExit(f"failed: {bad}")

@@ -8,8 +8,8 @@
     "messages": [
       "server is busy, try again later"
     ],
-    "slowest_answer_s": 0.8,
-    "slowest_health_check_s": 0.19,
+    "slowest_answer_s": 0.5,
+    "slowest_health_check_s": 0.07,
     "health_check_failures": 0,
     "container_restarts": 0,
     "still_running": true
@@ -23,8 +23,8 @@
     "messages": [
       "server is busy, try again later"
     ],
-    "slowest_answer_s": 43.3,
-    "slowest_health_check_s": 0.11,
+    "slowest_answer_s": 47.8,
+    "slowest_health_check_s": 0.16,
     "health_check_failures": 0,
     "container_restarts": 0,
     "still_running": true
@@ -37,8 +37,8 @@
     "messages": [
       "file is larger than 50 MB"
     ],
-    "slowest_answer_s": 1.1,
-    "slowest_health_check_s": 0.32,
+    "slowest_answer_s": 1.0,
+    "slowest_health_check_s": 0.17,
     "health_check_failures": 0,
     "container_restarts": 0,
     "still_running": true
@@ -51,8 +51,8 @@
     "messages": [
       "video takes more than 60 s to process; send a shorter or smaller one, or use a larger stride"
     ],
-    "slowest_answer_s": 60.1,
-    "slowest_health_check_s": 0.04,
+    "slowest_answer_s": 60.2,
+    "slowest_health_check_s": 0.06,
     "health_check_failures": 0,
     "container_restarts": 0,
     "still_running": true
@@ -67,10 +67,42 @@
       "server is busy, try again later"
     ],
     "slowest_answer_s": 0.4,
-    "slowest_health_check_s": 0.02,
+    "slowest_health_check_s": 0.01,
     "health_check_failures": 0,
     "container_restarts": 0,
     "still_running": true
+  },
+  "one photo while 4 connections are stalled": {
+    "requests": 1,
+    "answers": {
+      "200": 1
+    },
+    "messages": [],
+    "slowest_answer_s": 0.1,
+    "slowest_health_check_s": 0.01,
+    "health_check_failures": 0,
+    "container_restarts": 0,
+    "still_running": true,
+    "stalled_connections_got": {
+      "HTTP/1.1 408 Request Timeout": 4
+    },
+    "stalled_connections_closed_after_s": 5.0
+  },
+  "one photo while 40 connections are stalled": {
+    "requests": 1,
+    "answers": {
+      "200": 1
+    },
+    "messages": [],
+    "slowest_answer_s": 0.1,
+    "slowest_health_check_s": 0.01,
+    "health_check_failures": 0,
+    "container_restarts": 0,
+    "still_running": true,
+    "stalled_connections_got": {
+      "HTTP/1.1 408 Request Timeout": 40
+    },
+    "stalled_connections_closed_after_s": 5.0
   },
   "one ordinary photo afterwards": {
     "requests": 1,
@@ -79,7 +111,7 @@
     },
     "messages": [],
     "slowest_answer_s": 0.1,
-    "slowest_health_check_s": 0.01,
+    "slowest_health_check_s": 0.03,
     "health_check_failures": 0,
     "container_restarts": 0,
     "still_running": true

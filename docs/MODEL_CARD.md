@@ -21,7 +21,9 @@ RDD2022, class D40, from India, Japan, Czechia and the United States. Training u
 all 2,255 with potholes and the same number without. Validation has 4,364 images, at their
 natural frequency of potholes. Photos recognised as the same place were kept on one side of the
 split. A later, stronger check still found repeated places, so 1,564 suspect images were removed
-from the test, leaving 2,199. Leakage was reduced and measured, not proven to be zero. China
+from the test, leaving 2,199. This reduces the repetition, it does not eliminate it: an
+independent search still found at least 41 test photos (11 with potholes) of places that are also in
+training or validation. China
 (motorbike) was held out completely. Sources and licences: [SOURCES.md](SOURCES.md).
 
 ## Training
@@ -36,8 +38,12 @@ Threshold 0.308, chosen on validation by F1. 95% bootstrap intervals over groups
 | Set | mAP50 | mAP50-95 | Precision | Recall |
 |---|---|---|---|---|
 | Test (2,199 images, 612 potholes) | 0.421 [0.372, 0.490] | 0.178 [0.154, 0.224] | 0.535 [0.471, 0.586] | 0.412 [0.361, 0.510] |
-| Test as first published (3,763 images, 937 potholes) | 0.404 [0.366, 0.466] | 0.171 [0.153, 0.212] | 0.521 [0.452, 0.571] | 0.394 [0.354, 0.480] |
+| Test without the 41 photos found later (2,158 images, 593 potholes) | 0.411 [0.357, 0.477] | 0.174 [0.149, 0.219] | 0.524 [0.454, 0.573] | 0.398 [0.350, 0.487] |
+| First evaluation (3,763 images, 937 potholes) | 0.404 [0.366, 0.466] | 0.171 [0.153, 0.212] | 0.521 [0.452, 0.571] | 0.394 [0.354, 0.480] |
 | China, held out (1,977 images, 235 potholes in 5 groups) | 0.035 [0.003, 0.168] | 0.009 [0.001, 0.054] | 0.137 [0.000, 0.349] | 0.115 [0.000, 0.306] |
+
+The rows differ in their mix of countries, so they are not directly comparable. We saw no inflation
+from repeated places in the total; in India the evidence is inconclusive.
 
 The test was scored again after a review; nothing was chosen with it and the model was not
 retrained. One group of photos holds 27% of the test potholes.
