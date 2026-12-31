@@ -28,6 +28,20 @@ def test_shifted_view_is_confirmed_and_other_scene_is_not(tmp_path: Path) -> Non
     assert inliers(a, c) < MIN_INLIERS
 
 
+def test_estimator_failure_falls_back_instead_of_hiding_a_pair(tmp_path: Path, monkeypatch) -> None:
+    cv2.imwrite(str(tmp_path / "a.png"), scene(0))
+    a = local_features(tmp_path / "a.png")
+    original = cv2.findFundamentalMat
+
+    def flaky(left, right, method, *rest):
+        if method == cv2.USAC_MAGSAC:
+            raise cv2.error("degenerate")
+        return original(left, right, method, *rest)
+
+    monkeypatch.setattr(cv2, "findFundamentalMat", flaky)
+    assert inliers(a, a) >= MIN_INLIERS
+
+
 def test_candidate_pairs_are_unique_and_exclude_self() -> None:
     vectors = np.float32([[1, 0], [0.9, 0.1], [0, 1], [0.1, 0.9]])
     vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)

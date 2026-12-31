@@ -107,7 +107,12 @@ def inliers(a: Features, b: Features) -> int:
     if len(unique) < MIN_INLIERS:
         return 0
     left, right = a[0][list(unique.values())], b[0][list(unique.keys())]
-    _, mask = cv2.findFundamentalMat(left, right, cv2.USAC_MAGSAC, 1.5, 0.999, 2000)
+    try:
+        _, mask = cv2.findFundamentalMat(left, right, cv2.USAC_MAGSAC, 1.5, 0.999, 2000)
+    except cv2.error:
+        # MAGSAC raises on some degenerate layouts. Treating those as "different place"
+        # could hide a duplicate, so the classic estimator decides instead.
+        _, mask = cv2.findFundamentalMat(left, right, cv2.FM_RANSAC, 1.5, 0.999, 2000)
     return 0 if mask is None else int(mask.sum())
 
 
