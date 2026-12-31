@@ -2,7 +2,9 @@
 
 The split was built with a light matcher (600 features). Measuring leakage with the same
 matcher is circular, so this one uses four times the features at a higher resolution, and
-looks for neighbours of each test photo only among the photos it must not resemble.
+looks for neighbours of each test photo only among the photos it must not resemble. The
+candidates of the light matcher are added, because being neighbours is not symmetric: a test
+photo can be among the closest to a training photo without the opposite being true.
 
 The rule was fixed before any score was computed on the reduced test set. A test photo is
 removed when at least one of these holds for a training or validation photo:
@@ -19,7 +21,6 @@ import argparse
 import csv
 import json
 from concurrent.futures import ThreadPoolExecutor
-from itertools import islice
 from pathlib import Path
 
 import cv2
@@ -88,59 +89,77 @@ def stage_pairs(args: argparse.Namespace) -> None:
             raise ValueError(f"{name}: embeddings do not match the manifest")
         found.append(rows[candidates([samples[i] for i in rows], embedding)])
     near = np.concatenate(found)
+    from_test = near
+    split = np.array([s.split for s in samples])
+    known = [near]
+    for name in IN_DOMAIN:
+        with np.load(args.light / f"{name}.npz") as data:
+            listed = np.array([index[str(n)] for n in data["names"]])[data["pairs"]]
+        for pair in (listed, listed[:, ::-1]):
+            keep = (split[pair[:, 0]] == "test") & np.isin(split[pair[:, 1]], ["train", "val"])
+            known.append(pair[keep])
+    near = np.unique(np.concatenate(known), axis=0)
     rng = np.random.default_rng(SEED)
     # Controls reuse photos already needed by the candidates, so they cost no extraction.
-    used = np.unique(near[:, 1])
+    used = np.unique(from_test[:, 1])
     drawn = np.stack([rng.choice(test, 4 * CONTROL_PAIRS), rng.choice(used, 4 * CONTROL_PAIRS)], 1)
     same = country[drawn[:, 0]] == country[drawn[:, 1]]
     control, control_same = drawn[~same][:CONTROL_PAIRS], drawn[same][:CONTROL_PAIRS]
 
     photos = np.unique(np.concatenate([near, control, control_same]))
     args.work.mkdir(parents=True, exist_ok=True)
+    # One row per photo of the manifest; -1 marks photos not extracted yet, so it resumes.
+    counts_file = args.work / "counts.npy"
+    mode = "r+" if counts_file.exists() else "w+"
     points = np.lib.format.open_memmap(
-        args.work / "points.npy", "w+", np.float32, (len(photos), FEATURES, 2)
+        args.work / "points.npy", mode, np.float32, (len(samples), FEATURES, 2)
     )
     packed = np.lib.format.open_memmap(
-        args.work / "descriptors.npy", "w+", np.uint8, (len(photos), FEATURES, 128)
+        args.work / "descriptors.npy", mode, np.uint8, (len(samples), FEATURES, 128)
     )
-    counts = np.zeros(len(photos), np.int64)
+    counts = np.load(counts_file) if mode == "r+" else np.full(len(samples), -1)
+    missing = photos[counts[photos] < 0]
+    print(
+        f"{len(near)} candidate pairs, {len(photos)} photos, {len(missing)} to extract", flush=True
+    )
     cv2.setNumThreads(1)
     with ThreadPoolExecutor(args.workers) as pool:
-        paths = iter([samples[i].path for i in photos])
-        row = 0
         # Small batches: pool.map would otherwise keep every finished result in memory.
-        while batch := list(islice(paths, 64)):
-            for p, d, n in pool.map(extract, batch):
+        for start in range(0, len(missing), 64):
+            rows = missing[start : start + 64]
+            for row, (p, d, n) in zip(
+                rows, pool.map(extract, [samples[i].path for i in rows]), strict=True
+            ):
                 points[row], packed[row], counts[row] = p, d, n
-                row += 1
-            if row % 2560 == 0:
-                print(f"{row}/{len(photos)}", flush=True)
+            if start % 2560 == 0:
+                points.flush()
+                packed.flush()
+                np.save(counts_file, counts)
+                print(f"{start}/{len(missing)}", flush=True)
     points.flush()
     packed.flush()
+    np.save(counts_file, counts)
     np.savez(
         args.work / "pairs.npz", near=near, control=control, control_same=control_same,
-        photos=photos, counts=counts, names=np.array([s.name for s in samples]),
+        names=np.array([s.name for s in samples]),
     )  # fmt: skip
-    print(f"{len(near)} candidate pairs, {len(photos)} photos, {len(index)} known")
 
 
 def count_inliers(pairs: np.ndarray, work: Path, workers: int) -> np.ndarray:
     """Mutual nearest neighbours with a ratio test on the GPU, geometry on the CPU."""
     import torch
 
-    with np.load(work / "pairs.npz") as data:
-        photos, counts = data["photos"], data["counts"]
+    counts = np.load(work / "counts.npy")
     points = np.load(work / "points.npy", mmap_mode="r")
     packed = np.load(work / "descriptors.npy", mmap_mode="r")
-    slot = np.searchsorted(photos, pairs)
-    order = np.argsort(slot[:, 0], kind="stable")
+    order = np.argsort(pairs[:, 0], kind="stable")
     result = np.zeros(len(pairs), np.int64)
 
     def load(rows: np.ndarray) -> torch.Tensor:
         return torch.from_numpy(np.asarray(packed[rows])).cuda().float()
 
     def match(rows: np.ndarray) -> list:
-        left, right = slot[rows, 0], slot[rows, 1]
+        left, right = pairs[rows, 0], pairs[rows, 1]
         unique, inverse = np.unique(left, return_inverse=True)
         a, b = load(unique)[torch.from_numpy(inverse).cuda()], load(right)
         # Unused rows are zero vectors; pushing them away keeps them out of every match.
@@ -279,7 +298,7 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=Path("results/split.csv"))
     parser.add_argument("--raw", type=Path, default=Path("data/raw"))
     parser.add_argument("--pairs", type=Path, default=Path("data/pairs"), help="embeddings")
-    parser.add_argument("--light", type=Path, default=Path("data/pairs"), help="light matcher")
+    parser.add_argument("--light", type=Path, default=Path("data/pairs15"), help="light matcher")
     parser.add_argument("--work", type=Path, default=Path("data/recheck"))
     parser.add_argument("--exclusions", type=Path, default=Path("results/test_exclusions.csv"))
     parser.add_argument("--out", type=Path, default=Path("results/leakage_recheck.json"))
