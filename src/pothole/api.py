@@ -77,6 +77,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Tests inject a fake detector before startup.
     if getattr(app.state, "detector", None) is None:
         path = os.environ.get("POTHOLE_MODEL", "release/pothole-v2.onnx")
+        if not Path(path).is_file():
+            raise RuntimeError(f"model not found at {path}: download it from the Releases page")
         threads = int(os.environ.get("POTHOLE_THREADS", "4"))
         app.state.detector = PotholeDetector(OnnxBackend(path, threads=threads))
     yield

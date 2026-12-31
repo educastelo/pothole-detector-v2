@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -50,7 +51,8 @@ class HttpRangeFile(io.RawIOBase):
                     payload: bytes = response.read()
                 if len(payload) == length:
                     return payload
-            except OSError:
+            # A cut connection raises IncompleteRead, which is not an OSError.
+            except (OSError, http.client.HTTPException):
                 if attempt == attempts - 1:
                     raise
         raise OSError(f"short read at offset {start}")
@@ -73,8 +75,7 @@ class HttpRangeFile(io.RawIOBase):
         if self._pos >= self._size or len(buffer) == 0:
             return 0
         end = min(self._size, self._pos + len(buffer)) - 1
-        with self._get(self._pos, end) as response:
-            payload = response.read()
+        payload = self.read_range(self._pos, end - self._pos + 1)
         buffer[: len(payload)] = payload
         self._pos += len(payload)
         return len(payload)

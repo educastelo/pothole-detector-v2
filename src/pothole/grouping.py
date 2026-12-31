@@ -141,12 +141,17 @@ def main() -> None:
         embedding_file = args.out / f"{country}.embeddings.npy"
         pairs_file = args.out / f"{country}.npz"
         if args.stage == "embed" and not embedding_file.exists():
-            np.save(embedding_file, embed(paths, args.device))
+            # Written under another name first: a half-written file would pass for a finished one.
+            partial = args.out / f"{country}.partial.npy"
+            np.save(partial, embed(paths, args.device))
+            partial.replace(embedding_file)
         elif args.stage == "verify" and not pairs_file.exists():
             pairs = candidate_pairs(np.load(embedding_file))
             counts = verify(paths, pairs, args.workers)
             names = np.array([p.stem for p in paths])
-            np.savez_compressed(pairs_file, names=names, pairs=pairs, inliers=counts)
+            partial = args.out / f"{country}.partial.npz"
+            np.savez_compressed(partial, names=names, pairs=pairs, inliers=counts)
+            partial.replace(pairs_file)
             print(
                 f"{country}: {len(pairs)} candidates, {(counts >= SPLIT_INLIERS).sum()} confirmed"
             )

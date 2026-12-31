@@ -1,0 +1,19 @@
+{
+  "candidate_pairs": 312317,
+  "changed_counts_above_floor": 0,
+  "pairs_recovered": 545,
+  "recovered_by_split": {
+    "same split": 478,
+    "test-train": 23,
+    "test-val": 6,
+    "train-val": 38
+  },
+  "test_images_affected": {
+    "test-train": 21,
+    "test-val": 6
+  },
+  "test_potholes_affected": {
+    "test-train": 11,
+    "test-val": 0
+  }
+}

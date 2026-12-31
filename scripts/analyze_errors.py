@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +13,8 @@ import numpy as np
 
 from pothole.dataset import read_manifest
 from pothole.detector import read_image
-from pothole.evaluate import load_predictions
-from pothole.metrics import match
+from pothole.evaluate import load_predictions, read_exclusions
+from pothole.metrics import iou_matrix, match
 
 SIZES = (("small (<32 px)", 0, 32), ("medium (32-96 px)", 32, 96), ("large (>96 px)", 96, 1e9))
 LIGHT = (("dark", 0, 85), ("normal", 85, 150), ("bright", 150, 256))
@@ -29,13 +29,16 @@ def bucket(value: float, table: tuple[tuple[str, float, float], ...]) -> str:
     return next(name for name, low, high in table if low <= value < high)
 
 
-def overlaps(box: Any, truth: Any) -> bool:
-    """Whether a detection touches an annotation without reaching the 0.5 IoU of a match."""
+def overlap_kind(box: Any, truth: Any) -> str:
+    """Why a detection that touches an annotation was still a false positive."""
     if len(truth) == 0:
-        return False
+        return "away_from_annotations"
+    if iou_matrix(box[None], truth).max() >= 0.5:
+        return "duplicate_of_a_match"
     width = np.minimum(box[2], truth[:, 2]) - np.maximum(box[0], truth[:, 0])
     height = np.minimum(box[3], truth[:, 3]) - np.maximum(box[1], truth[:, 1])
-    return bool(np.any((width > 0) & (height > 0)))
+    touching = np.any((width > 0) & (height > 0))
+    return "loose_box" if touching else "away_from_annotations"
 
 
 def tile(sample: Any, truth: Any, found: Any, focus: Any, side: int = 320) -> Any:
@@ -68,6 +71,9 @@ def main() -> None:
     threshold = json.loads(args.metrics.read_text())["thresholds"][args.model]
     samples = read_manifest(args.manifest, args.raw, "test")
     predictions = load_predictions(args.predictions / f"{args.model}__test.npz", samples)
+    excluded, _ = read_exclusions(Path("results/test_exclusions.csv"))
+    kept_rows = [i for i, s in enumerate(samples) if s.name not in excluded]
+    samples, predictions = [samples[i] for i in kept_rows], [predictions[i] for i in kept_rows]
     recall: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     alarms: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     missed, false = [], []
@@ -92,10 +98,10 @@ def main() -> None:
             alarms[name][key][1] += 1
         false += [(-float(scores[i]), sample, truth, boxes, boxes[i]) for i in wrong]
 
-    touching = sum(overlaps(focus, truth) for _, _, truth, _, focus in false)
+    kinds = Counter(overlap_kind(focus, truth) for _, _, truth, _, focus in false)
     result = {
         "threshold": threshold,
-        "false_positives": {"total": len(false), "touching_an_annotation": touching},
+        "false_positives": {"total": len(false), **dict(sorted(kinds.items()))},
         "recall": {
             name: {k: {"found": f, "potholes": n, "recall": round(f / n, 4)}
                    for k, (f, n) in sorted(table.items())}

@@ -17,6 +17,7 @@ from pothole.dataset import (
     perceptual_hash,
     read_manifest,
     write_manifest,
+    write_yolo,
     yolo_label,
 )
 
@@ -98,3 +99,10 @@ def test_incomplete_box_is_dropped(tmp_path: Path, corner: str) -> None:
         "</object></annotation>"
     )
     assert parse_annotation(path)[2] == ()
+
+
+def test_foreign_folder_is_not_deleted(tmp_path: Path) -> None:
+    (tmp_path / "photo.jpg").write_bytes(b"x")
+    with pytest.raises(ValueError, match="refusing"):
+        write_yolo([], tmp_path, 0)
+    assert (tmp_path / "photo.jpg").exists()

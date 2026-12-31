@@ -18,6 +18,7 @@ os.environ.setdefault("YOLO_CONFIG_DIR", str(Path("data/ultralytics").resolve())
 os.environ.setdefault("YOLO_AUTOINSTALL", "false")
 Path(os.environ["YOLO_CONFIG_DIR"]).mkdir(parents=True, exist_ok=True)
 
+import torch  # noqa: E402
 from ultralytics import YOLO, settings  # noqa: E402
 
 EXIT_UNFINISHED = 75
@@ -39,6 +40,11 @@ def main() -> None:
     if done.exists():
         return
     last = run / "weights" / "last.pt"
+    if last.exists() and torch.load(last, map_location="cpu", weights_only=False)["epoch"] == -1:
+        # Training ended but the final validation was interrupted: Ultralytics has already
+        # removed the optimizer, so there is nothing left to resume.
+        done.touch()
+        return
     started = time.monotonic()
 
     def release_gpu(trainer: Any) -> None:

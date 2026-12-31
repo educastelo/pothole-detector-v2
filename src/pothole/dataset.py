@@ -193,6 +193,8 @@ def write_yolo(samples: list[Sample], out: Path, seed: int) -> None:
     spend GPU time on easy background. Validation and test keep every image, so
     false alarms are measured at the dataset's natural frequency.
     """
+    if out.exists() and any(out.iterdir()) and not (out / "data.yaml").exists():
+        raise ValueError(f"{out} is not a folder written by this command; refusing to delete it")
     shutil.rmtree(out, ignore_errors=True)  # links from an older split would mix the sets
     rng = np.random.default_rng(seed)
     empty = [i for i, s in enumerate(samples) if s.split == "train" and not s.boxes]

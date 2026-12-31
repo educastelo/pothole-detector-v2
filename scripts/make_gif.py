@@ -18,6 +18,7 @@ from analyze_errors import GREEN, ORANGE, PRIVATE, SHOWN
 
 from pothole.dataset import read_manifest
 from pothole.detector import OnnxBackend, PotholeDetector, read_image
+from pothole.evaluate import read_exclusions
 
 SIDE = 480
 
@@ -35,9 +36,12 @@ def main() -> None:
     detector = PotholeDetector(OnnxBackend(args.model, threads=4))
 
     # One photo per place, only photos with potholes: empty roads would say little.
+    excluded, _ = read_exclusions(Path("results/test_exclusions.csv"))
     places = {}
     for sample in read_manifest(args.manifest, args.raw, "test"):
-        if sample.boxes and sample.country in SHOWN and sample.name not in PRIVATE:
+        if sample.name in PRIVATE or sample.name in excluded:
+            continue
+        if sample.boxes and sample.country in SHOWN:
             places.setdefault(sample.group, sample)
     pool = [places[key] for key in sorted(places)]
     chosen = np.random.default_rng(args.seed).choice(len(pool), args.photos, replace=False)

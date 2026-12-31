@@ -8,8 +8,10 @@ the statistics never requires touching the models again.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -132,9 +134,57 @@ def load_predictions(
         return list(zip(np.split(data["boxes"], cuts), np.split(data["scores"], cuts), strict=True))
 
 
-def evaluate(path: Path, samples: Sequence[Sample]) -> Evaluation:
+Predictions = Sequence[tuple[NDArray[np.float32], NDArray[np.float32]]]
+
+
+def build(predictions: Predictions, samples: Sequence[Sample]) -> Evaluation:
     truths = [np.array(s.boxes, dtype=float).reshape(-1, 4) for s in samples]
-    return Evaluation.build(load_predictions(path, samples), truths, [s.group for s in samples])
+    return Evaluation.build(predictions, truths, [s.group for s in samples])
+
+
+def evaluate(path: Path, samples: Sequence[Sample]) -> Evaluation:
+    return build(load_predictions(path, samples), samples)
+
+
+def read_exclusions(path: Path) -> tuple[set[str], set[str]]:
+    """Test photos removed by ``scripts/recheck_leakage.py``, and the groups they belong to."""
+    if not path.exists():
+        return set(), set()
+    with path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    return {r["name"] for r in rows}, {r["group"] for r in rows}
+
+
+def subsets_of(
+    name: str, samples: list[Sample], excluded: set[str], excluded_groups: set[str]
+) -> dict[str, list[Sample]]:
+    """``test`` is the reviewed set; the set as first published stays next to it."""
+    if name != "test":
+        return {name: samples}
+    clean = [s for s in samples if s.name not in excluded]
+    subsets = {"test": clean}
+    if excluded:
+        subsets["test_as_first_published"] = samples
+        subsets["test_without_suspect_groups"] = [
+            s for s in samples if s.group not in excluded_groups
+        ]
+    for country in sorted({s.country for s in clean}):
+        subsets[f"test/{country}"] = [s for s in clean if s.country == country]
+    return subsets
+
+
+def concentration(samples: Sequence[Sample]) -> dict[str, Any]:
+    """How large the potholes are, and how few places most of them come from."""
+    shares = [
+        (x2 - x1) * (y2 - y1) / (s.width * s.height) for s in samples for x1, y1, x2, y2 in s.boxes
+    ]
+    groups: Counter[str] = Counter()
+    for s in samples:
+        groups[s.group] += len(s.boxes)
+    return {
+        "median_pothole_share_of_image": round(float(np.median(shares)), 4) if shares else None,
+        "potholes_in_largest_groups": [n for _, n in groups.most_common(3)],
+    }
 
 
 def describe(
@@ -188,7 +238,8 @@ def main() -> None:
     run.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
     run.add_argument("--sets", nargs="+", required=True)
     report = commands.add_parser("report")
-    report.add_argument("--sets", nargs="+", default=["test", "ood", "legacy"])
+    report.add_argument("--sets", nargs="+", default=["test", "ood"])
+    report.add_argument("--exclusions", type=Path, default=Path("results/test_exclusions.csv"))
     report.add_argument("--out", type=Path, default=Path("results/metrics.json"))
     for sub in (run, report):
         add_data_arguments(sub)
@@ -207,55 +258,48 @@ def main() -> None:
             predict(backend, samples_of(name), file_of(args.name, name), source)
         return
 
-    result: dict[str, Any] = {"bootstrap_samples": BOOTSTRAP_SAMPLES, "thresholds": {}}
+    # v1 cannot be redistributed, so the report must also work with v2 alone.
+    models = [m for m in ("v1", "v2") if file_of(m, "val").exists()]
+    if "v2" not in models:
+        raise SystemExit(f"{file_of('v2', 'val')} is missing: run `predict --name v2` first")
     validation = samples_of("val")
-    thresholds = {
-        m: evaluate(file_of(m, "val"), validation).best_f1_threshold() for m in ("v1", "v2")
+    thresholds = {m: evaluate(file_of(m, "val"), validation).best_f1_threshold() for m in models}
+    result: dict[str, Any] = {
+        "bootstrap_samples": BOOTSTRAP_SAMPLES,
+        "thresholds": {**thresholds, "chosen_on": "val, best F1 at IoU 0.5"},
     }
-    result["thresholds"] = {**thresholds, "chosen_on": "val, best F1 at IoU 0.5"}
+    excluded, excluded_groups = read_exclusions(args.exclusions)
     for name in args.sets:
         samples = samples_of(name)
-        subsets = {name: samples}
-        if name == "test":
-            subsets |= {
-                f"test/{c}": [s for s in samples if s.country == c]
-                for c in sorted({s.country for s in samples})
-            }
-        whole = {m: load_predictions(file_of(m, name), samples) for m in ("v1", "v2")}
-        for label, subset in subsets.items():
+        available = [m for m in models if file_of(m, name).exists()]
+        whole = {m: load_predictions(file_of(m, name), samples) for m in available}
+        for label, subset in subsets_of(name, samples, excluded, excluded_groups).items():
             chosen = {s.name for s in subset}
             rows, draws = {}, {}
-            for model, threshold in thresholds.items():
+            for model in available:
                 kept = [p for p, s in zip(whole[model], samples, strict=True) if s.name in chosen]
-                evaluation = Evaluation.build(
-                    kept,
-                    [np.array(s.boxes, dtype=float).reshape(-1, 4) for s in subset],
-                    [s.group for s in subset],
-                )
-                rows[model], draws[model] = describe(evaluation, threshold)
-            shares = [
-                (x2 - x1) * (y2 - y1) / (s.width * s.height)
-                for s in subset
-                for x1, y1, x2, y2 in s.boxes
-            ]
+                rows[model], draws[model] = describe(build(kept, subset), thresholds[model])
             result[label] = {
-                "sources": {m: read_source(file_of(m, name)) for m in thresholds},
+                "sources": {m: read_source(file_of(m, name)) for m in available},
+                **concentration(subset),
                 **rows,
-                "v2_minus_v1_ci95": compare(draws["v2"], draws["v1"]),
-                "median_pothole_share_of_image": round(float(np.median(shares)), 4)
-                if shares
-                else None,
             }
-        exported = file_of("v2_onnx", name)
-        if name == "test" and exported.exists():
-            # Same threshold for both runtimes: the question is what the export changed.
-            row, draw = describe(evaluate(exported, samples), thresholds["v2"])
-            _, reference = describe(evaluate(file_of("v2", name), samples), thresholds["v2"])
-            result["onnx_vs_pytorch_on_test"] = {
-                "sources": {m: read_source(file_of(m, name)) for m in ("v2", "v2_onnx")},
-                "onnx": row,
-                "onnx_minus_pytorch_ci95": compare(draw, reference),
-            }
+            if len(available) == 2:
+                result[label]["v2_minus_v1_ci95"] = compare(draws["v2"], draws["v1"])
+            exported = file_of("v2_onnx", name)
+            if label == "test" and exported.exists():
+                # Same threshold for both runtimes: the question is what the export changed.
+                kept = [
+                    p
+                    for p, s in zip(load_predictions(exported, samples), samples, strict=True)
+                    if s.name in chosen
+                ]
+                row, draw = describe(build(kept, subset), thresholds["v2"])
+                result["onnx_vs_pytorch_on_test"] = {
+                    "sources": {m: read_source(file_of(m, name)) for m in ("v2", "v2_onnx")},
+                    "onnx": row,
+                    "onnx_minus_pytorch_ci95": compare(draw, draws["v2"]),
+                }
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     print(json.dumps(result, indent=2, allow_nan=False))
 
