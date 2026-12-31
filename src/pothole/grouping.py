@@ -32,7 +32,7 @@ _SIDE = 640
 # "confirm" unrelated streets, so the bottom of the frame is ignored.
 _VISIBLE = 0.72
 
-Features = tuple[NDArray[np.float32], NDArray[np.float32]]
+Features = tuple[NDArray[np.float32], NDArray[np.uint8]]
 
 
 def embed(paths: Sequence[Path], device: str = "cuda", batch: int = 64) -> NDArray[np.float32]:
@@ -85,22 +85,28 @@ def local_features(path: Path) -> Features:
     grey = grey[: int(grey.shape[0] * _VISIBLE)]
     keypoints, descriptors = cv2.SIFT.create(nfeatures=_FEATURES).detectAndCompute(grey, None)
     if descriptors is None:
-        return np.zeros((0, 2), np.float32), np.zeros((0, 128), np.float32)
-    return cv2.KeyPoint.convert(keypoints), descriptors  # type: ignore[return-value]
+        return np.zeros((0, 2), np.float32), np.zeros((0, 128), np.uint8)
+    # OpenCV returns integers 0-255 stored as float32; uint8 is lossless and 4x smaller.
+    return cv2.KeyPoint.convert(keypoints), descriptors.astype(np.uint8)  # type: ignore[return-value]
 
 
 def inliers(a: Features, b: Features) -> int:
     """Number of feature matches consistent with one camera motion."""
     if len(a[0]) < 8 or len(b[0]) < 8:
         return 0
-    matches = cv2.BFMatcher().knnMatch(a[1], b[1], k=2)
-    good = [m for m, n in matches if m.distance < 0.75 * n.distance]
+    # Exact nearest neighbours through one matrix product, faster than cv2.BFMatcher.
+    x, y = a[1].astype(np.float32), b[1].astype(np.float32)
+    squared = (x**2).sum(1)[:, None] + (y**2).sum(1)[None] - 2 * (x @ y.T)
+    nearest = np.argpartition(squared, 1, axis=1)[:, :2]
+    pair = np.take_along_axis(squared, nearest, axis=1)
+    swap = pair[:, 0] > pair[:, 1]
+    nearest[swap], pair[swap] = nearest[swap, ::-1], pair[swap, ::-1]
+    good = np.flatnonzero(pair[:, 0] < 0.75**2 * pair[:, 1])
     # Many features matching one point is a sign of repeated texture, not of a match.
-    unique = {m.trainIdx: m for m in good}.values()
+    unique = {int(nearest[q, 0]): int(q) for q in good}
     if len(unique) < MIN_INLIERS:
         return 0
-    left = np.array([a[0][m.queryIdx] for m in unique])
-    right = np.array([b[0][m.trainIdx] for m in unique])
+    left, right = a[0][list(unique.values())], b[0][list(unique.keys())]
     _, mask = cv2.findFundamentalMat(left, right, cv2.USAC_MAGSAC, 1.5, 0.999, 2000)
     return 0 if mask is None else int(mask.sum())
 
