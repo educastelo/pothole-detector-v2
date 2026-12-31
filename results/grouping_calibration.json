@@ -1,0 +1,11 @@
+{
+  "pairs": 21600,
+  "min_inliers_used": 20,
+  "false_confirmations": {
+    "20": 0,
+    "25": 0,
+    "30": 0,
+    "40": 0
+  },
+  "max_inliers": 14
+}

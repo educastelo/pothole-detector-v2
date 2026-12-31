@@ -1,0 +1,18 @@
+{
+  "validation_files": 16,
+  "validation_distinct_photos": 10,
+  "training_files": 2067,
+  "training_distinct_photos": 661,
+  "reported_at_training_time": {
+    "map50": 0.86783,
+    "map50_95": 0.48615
+  },
+  "rect_true": {
+    "map50": 0.8696,
+    "map50_95": 0.4851
+  },
+  "rect_false": {
+    "map50": 0.7872,
+    "map50_95": 0.363
+  }
+}
