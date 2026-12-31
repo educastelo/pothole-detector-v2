@@ -1,0 +1,33 @@
+{
+  "hardware": "AMD Ryzen 7 5800X 8-Core Processor",
+  "threads": 4,
+  "batch": 1,
+  "input": "640x640",
+  "warmup": 20,
+  "load_average_before": 4.8,
+  "logical_cpus": 16,
+  "pytorch": {
+    "network": {
+      "p50_ms": 246.71,
+      "p95_ms": 254.18,
+      "repeats": 200
+    },
+    "end_to_end": {
+      "p50_ms": 249.4,
+      "p95_ms": 256.62,
+      "repeats": 200
+    }
+  },
+  "onnxruntime": {
+    "network": {
+      "p50_ms": 167.19,
+      "p95_ms": 170.29,
+      "repeats": 200
+    },
+    "end_to_end": {
+      "p50_ms": 169.84,
+      "p95_ms": 175.68,
+      "repeats": 200
+    }
+  }
+}

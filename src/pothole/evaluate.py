@@ -209,7 +209,16 @@ def main() -> None:
                     [s.group for s in subset],
                 )
                 rows[model], draws[model] = describe(evaluation, threshold)
-            result[label] = {**rows, "v2_minus_v1_ci95": compare(draws["v2"], draws["v1"])}
+            shares = [
+                (x2 - x1) * (y2 - y1) / (s.width * s.height)
+                for s in subset
+                for x1, y1, x2, y2 in s.boxes
+            ]
+            result[label] = {
+                **rows,
+                "v2_minus_v1_ci95": compare(draws["v2"], draws["v1"]),
+                "median_pothole_share_of_image": round(float(np.median(shares)), 4),
+            }
         exported = file_of("v2_onnx", name)
         if name == "test" and exported.exists():
             # Same threshold for both runtimes: the question is what the export changed.

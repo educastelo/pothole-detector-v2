@@ -292,7 +292,17 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=Path("results/split.csv"))
     parser.add_argument("--report", type=Path, default=Path("results/dataset.json"))
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--from-manifest",
+        action="store_true",
+        help="rebuild the YOLO folder from the published split, without grouping again",
+    )
     args = parser.parse_args()
+
+    if args.from_manifest:
+        # The manifest keeps the original order, so the same negatives are drawn again.
+        write_yolo(read_manifest(args.manifest, args.raw), args.out, args.seed)
+        return
 
     samples = [s for c in (*IN_DOMAIN, HELD_OUT) for s in load_country(args.raw, c)]
     hashes = hash_all([s.path for s in samples])

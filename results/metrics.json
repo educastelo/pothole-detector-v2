@@ -10,6 +10,7 @@
       "images": 3763,
       "potholes": 937,
       "independent_groups": 1803,
+      "groups_with_potholes": 223,
       "threshold": 0.167,
       "map50": {
         "value": 0.0071,
@@ -58,6 +59,7 @@
       "images": 3763,
       "potholes": 937,
       "independent_groups": 1803,
+      "groups_with_potholes": 223,
       "threshold": 0.308,
       "map50": {
         "value": 0.4041,
@@ -127,13 +129,15 @@
         -0.2675,
         -0.2107
       ]
-    }
+    },
+    "median_pothole_share_of_image": 0.0061
   },
   "test/Czech": {
     "v1": {
       "images": 488,
       "potholes": 25,
       "independent_groups": 155,
+      "groups_with_potholes": 18,
       "threshold": 0.167,
       "map50": {
         "value": 0.0004,
@@ -182,6 +186,7 @@
       "images": 488,
       "potholes": 25,
       "independent_groups": 155,
+      "groups_with_potholes": 18,
       "threshold": 0.308,
       "map50": {
         "value": 0.0706,
@@ -251,13 +256,15 @@
         -0.3191,
         -0.1601
       ]
-    }
+    },
+    "median_pothole_share_of_image": 0.0049
   },
   "test/India": {
     "v1": {
       "images": 976,
       "potholes": 557,
       "independent_groups": 129,
+      "groups_with_potholes": 34,
       "threshold": 0.167,
       "map50": {
         "value": 0.0019,
@@ -306,6 +313,7 @@
       "images": 976,
       "potholes": 557,
       "independent_groups": 129,
+      "groups_with_potholes": 34,
       "threshold": 0.308,
       "map50": {
         "value": 0.3753,
@@ -375,13 +383,15 @@
         -0.2901,
         -0.1252
       ]
-    }
+    },
+    "median_pothole_share_of_image": 0.0093
   },
   "test/Japan": {
     "v1": {
       "images": 1567,
       "potholes": 335,
       "independent_groups": 1073,
+      "groups_with_potholes": 155,
       "threshold": 0.167,
       "map50": {
         "value": 0.0227,
@@ -430,6 +440,7 @@
       "images": 1567,
       "potholes": 335,
       "independent_groups": 1073,
+      "groups_with_potholes": 155,
       "threshold": 0.308,
       "map50": {
         "value": 0.5046,
@@ -499,13 +510,15 @@
         -0.3351,
         -0.2712
       ]
-    }
+    },
+    "median_pothole_share_of_image": 0.0044
   },
   "test/United_States": {
     "v1": {
       "images": 732,
       "potholes": 20,
       "independent_groups": 448,
+      "groups_with_potholes": 16,
       "threshold": 0.167,
       "map50": {
         "value": 0.0028,
@@ -554,6 +567,7 @@
       "images": 732,
       "potholes": 20,
       "independent_groups": 448,
+      "groups_with_potholes": 16,
       "threshold": 0.308,
       "map50": {
         "value": 0.383,
@@ -623,6 +637,84 @@
         -0.2071,
         -0.1384
       ]
+    },
+    "median_pothole_share_of_image": 0.0013
+  },
+  "onnx_vs_pytorch_on_test": {
+    "onnx_cpu": {
+      "images": 3763,
+      "potholes": 937,
+      "independent_groups": 1803,
+      "groups_with_potholes": 223,
+      "threshold": 0.308,
+      "map50": {
+        "value": 0.404,
+        "ci95": [
+          0.3658,
+          0.4656
+        ]
+      },
+      "map50_95": {
+        "value": 0.1708,
+        "ci95": [
+          0.153,
+          0.2116
+        ]
+      },
+      "precision": {
+        "value": 0.5227,
+        "ci95": [
+          0.4531,
+          0.5716
+        ]
+      },
+      "recall": {
+        "value": 0.3938,
+        "ci95": [
+          0.354,
+          0.4796
+        ]
+      },
+      "f1": {
+        "value": 0.4492,
+        "ci95": [
+          0.4142,
+          0.4972
+        ]
+      },
+      "false_alarm_rate": {
+        "value": 0.0488,
+        "ci95": [
+          0.0377,
+          0.0592
+        ]
+      }
+    },
+    "onnx_minus_pytorch_ci95": {
+      "map50": [
+        -0.0002,
+        0.0002
+      ],
+      "map50_95": [
+        -0.0002,
+        0.0001
+      ],
+      "precision": [
+        0.0,
+        0.0
+      ],
+      "recall": [
+        0.0,
+        0.0
+      ],
+      "f1": [
+        0.0,
+        0.0
+      ],
+      "false_alarm_rate": [
+        0.0,
+        0.0
+      ]
     }
   },
   "ood": {
@@ -630,6 +722,7 @@
       "images": 1977,
       "potholes": 235,
       "independent_groups": 180,
+      "groups_with_potholes": 5,
       "threshold": 0.167,
       "map50": {
         "value": 0.0231,
@@ -678,6 +771,7 @@
       "images": 1977,
       "potholes": 235,
       "independent_groups": 180,
+      "groups_with_potholes": 5,
       "threshold": 0.308,
       "map50": {
         "value": 0.0352,
@@ -747,13 +841,15 @@
         -0.0712,
         0.0126
       ]
-    }
+    },
+    "median_pothole_share_of_image": 0.0021
   },
   "legacy": {
     "v1": {
       "images": 16,
       "potholes": 25,
       "independent_groups": 10,
+      "groups_with_potholes": 10,
       "threshold": 0.167,
       "map50": {
         "value": 0.7872,
@@ -796,6 +892,7 @@
       "images": 16,
       "potholes": 25,
       "independent_groups": 10,
+      "groups_with_potholes": 10,
       "threshold": 0.308,
       "map50": {
         "value": 0.3128,
@@ -855,6 +952,7 @@
         -0.5236,
         -0.107
       ]
-    }
+    },
+    "median_pothole_share_of_image": 0.0686
   }
 }

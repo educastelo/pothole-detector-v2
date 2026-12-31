@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import time
 from pathlib import Path
@@ -20,6 +21,8 @@ from pothole.detector import (
     letterbox,
     read_image,
 )
+
+BLOCKS = 10
 
 
 def measure(function: Any, inputs: list[Any], warmup: int, repeats: int) -> list[float]:
@@ -71,22 +74,26 @@ def main() -> None:
         "batch": 1,
         "input": "640x640",
         "warmup": args.warmup,
+        # Other jobs may share the machine; without this the numbers cannot be judged.
+        "load_average_before": round(os.getloadavg()[0], 1),
+        "logical_cpus": os.cpu_count(),
     }
     backends: dict[str, Backend] = {
         "pytorch": TorchBackend(args.torch, args.device),
         "onnxruntime": OnnxBackend(args.onnx, (provider,), args.threads),
     }
-    # Runtimes alternate so that a change in machine load hits both.
+    # Short alternating blocks, so that a change in machine load hits every measurement.
     times: dict[str, dict[str, list[float]]] = {
         name: {"network": [], "end_to_end": []} for name in backends
     }
-    for block in range(2):
+    detectors = {name: PotholeDetector(backend) for name, backend in backends.items()}
+    for block in range(BLOCKS):
+        # The first block pays for lazy initialisation; later ones only refill the caches.
+        warmup = args.warmup if block == 0 else 2
         for name, backend in backends.items():
-            detector = PotholeDetector(backend)
-            half = args.repeats // 2
-            times[name]["network"] += measure(backend, tensors, args.warmup, half)
-            times[name]["end_to_end"] += measure(detector, images, args.warmup, half)
-        print(f"block {block + 1} done", flush=True)
+            each = args.repeats // BLOCKS
+            times[name]["network"] += measure(backend, tensors, warmup, each)
+            times[name]["end_to_end"] += measure(detectors[name], images, warmup, each)
     for name, stages in times.items():
         result[name] = {stage: percentiles(values) for stage, values in stages.items()}
     args.out.write_text(json.dumps(result, indent=2) + "\n")
