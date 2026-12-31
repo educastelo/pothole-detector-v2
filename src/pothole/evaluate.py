@@ -209,6 +209,15 @@ def main() -> None:
                 )
                 rows[model], draws[model] = describe(evaluation, threshold)
             result[label] = {**rows, "v2_minus_v1_ci95": compare(draws["v2"], draws["v1"])}
+        exported = file_of("v2_onnx", name)
+        if name == "test" and exported.exists():
+            # Same threshold for both runtimes: the question is what the export changed.
+            row, draw = describe(evaluate(exported, samples), thresholds["v2"])
+            _, reference = describe(evaluate(file_of("v2", name), samples), thresholds["v2"])
+            result["onnx_vs_pytorch_on_test"] = {
+                "onnx_cpu": row,
+                "onnx_minus_pytorch_ci95": compare(draw, reference),
+            }
     args.out.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
 

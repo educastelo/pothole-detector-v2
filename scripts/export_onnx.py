@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import shutil
 from pathlib import Path
 
-from ultralytics import YOLO
+# Must precede the import: Ultralytics would otherwise rewrite the per-user settings file.
+os.environ.setdefault("YOLO_CONFIG_DIR", str(Path("data/ultralytics").resolve()))
+Path(os.environ["YOLO_CONFIG_DIR"]).mkdir(parents=True, exist_ok=True)
+
+from ultralytics import YOLO  # noqa: E402
 
 
 def main() -> None:

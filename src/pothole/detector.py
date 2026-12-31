@@ -8,6 +8,7 @@ meaningful.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,6 +58,9 @@ class OnnxBackend:
     ) -> None:
         import onnxruntime as ort
 
+        if providers[0] == "CUDAExecutionProvider":
+            # CUDA libraries installed by pip are not on the loader's search path.
+            ort.preload_dlls()
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         self.session = ort.InferenceSession(str(path), options, providers=list(providers))
@@ -76,6 +80,10 @@ class TorchBackend:
 
     def __init__(self, path: str | Path, device: str = "cpu") -> None:
         import torch
+
+        # Ultralytics rewrites a per-user settings file on import; keep it in the project.
+        config = Path(os.environ.setdefault("YOLO_CONFIG_DIR", str(Path("data/ultralytics"))))
+        config.mkdir(parents=True, exist_ok=True)
         from ultralytics import YOLO
 
         self._torch = torch
