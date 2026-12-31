@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pothole detector</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+  form { display: grid; gap: .75rem; justify-items: start; }
+  img, video { max-width: 100%; margin-top: 1rem; }
+  #status { min-height: 1.5rem; }
+  small { opacity: .75; }
+</style>
+</head>
+<body>
+<h1>Pothole detector</h1>
+<p>Upload a JPEG/PNG (10 MB) or a short video (50 MB, 30 s). Files are processed on this
+server and deleted right after the response.</p>
+<form id="form">
+  <label>File <input type="file" id="file" accept="image/jpeg,image/png,video/*" required></label>
+  <label>Minimum score <input type="number" id="threshold" min="0.01" max="1" step="0.01"
+    placeholder="default"></label>
+  <button>Detect</button>
+</form>
+<p id="status" role="status"></p>
+<div id="result"></div>
+<p><small>The model misses potholes and raises false alarms. Do not use it for safety decisions.
+API docs: <a href="docs">/docs</a>.</small></p>
+<script>
+const $ = (id) => document.getElementById(id);
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = $("file").files[0];
+  const isVideo = file.type.startsWith("video/");
+  const query = new URLSearchParams({ render: "true" });
+  if ($("threshold").value) query.set("threshold", $("threshold").value);
+  const body = new FormData();
+  body.append("file", file);
+  $("status").textContent = "Processing...";
+  $("result").replaceChildren();
+  try {
+    const response = await fetch(`v1/${isVideo ? "video" : "image"}?${query}`,
+      { method: "POST", body });
+    if (!response.ok) {
+      const detail = (await response.json()).detail;
+      throw new Error(typeof detail === "string" ? detail : "invalid request");
+    }
+    const media = document.createElement(isVideo ? "video" : "img");
+    if (isVideo) media.controls = true; else media.alt = "Image with detected potholes";
+    media.src = URL.createObjectURL(await response.blob());
+    $("result").append(media);
+    $("status").textContent = "Done.";
+  } catch (error) {
+    $("status").textContent = `Error: ${error.message}`;
+  }
+});
+</script>
+</body>
+</html>
