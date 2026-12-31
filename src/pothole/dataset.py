@@ -13,6 +13,7 @@ import argparse
 import csv
 import json
 import os
+import shutil
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -28,6 +29,10 @@ POTHOLE = "D40"
 IN_DOMAIN = ("India", "Japan", "Czech", "United_States")
 HELD_OUT = "China_MotorBike"  # never seen in training: measures generalization
 HASH_DISTANCE = 6  # of 64 bits
+# Below grouping.MIN_INLIERS on purpose. In the calibration no pair of different places
+# went above 14, and here errors are asymmetric: a wrong merge only makes a group larger,
+# a missed one leaks a test location into training.
+SPLIT_INLIERS = 15
 SPLIT_SHARES = {"train": 0.70, "val": 0.15, "test": 0.15}
 Box = tuple[float, float, float, float]
 
@@ -120,12 +125,13 @@ def assign_groups(samples: list[Sample], pairs: Iterable[tuple[int, int]]) -> li
     return [replace(s, group=samples[find(i)].name) for i, s in enumerate(samples)]
 
 
-def confirmed_pairs(directory: Path, country: str, index: dict[str, int]) -> list[tuple[int, int]]:
-    """Geometrically confirmed pairs written by ``grouping.py``, as sample indices."""
-    from pothole.grouping import MIN_INLIERS
-
+def matched_pairs(
+    directory: Path, country: str, index: dict[str, int], minimum: int
+) -> list[tuple[int, int]]:
+    """Pairs from ``grouping.py`` with at least ``minimum`` inliers, as sample indices."""
     with np.load(directory / f"{country}.npz") as data:
-        names, pairs = data["names"], data["pairs"][data["inliers"] >= MIN_INLIERS]
+        chosen = data["inliers"] >= minimum
+        names, pairs = data["names"], data["pairs"][chosen]
     return [(index[str(names[i])], index[str(names[j])]) for i, j in pairs]
 
 
@@ -179,6 +185,7 @@ def write_yolo(samples: list[Sample], out: Path, seed: int) -> None:
     spend GPU time on easy background. Validation and test keep every image, so
     false alarms are measured at the dataset's natural frequency.
     """
+    shutil.rmtree(out, ignore_errors=True)  # links from an older split would mix the sets
     rng = np.random.default_rng(seed)
     empty = [i for i, s in enumerate(samples) if s.split == "train" and not s.boxes]
     positives = sum(1 for s in samples if s.split == "train" and s.boxes)
@@ -251,6 +258,7 @@ def audit(samples: list[Sample], hashes: NDArray[np.uint64]) -> dict[str, object
         row["potholes"] += len(s.boxes)
     groups = Counter(s.group for s in samples)
     return {
+        "split_inliers": SPLIT_INLIERS,
         "hash_distance": HASH_DISTANCE,
         "groups": len(groups),
         "largest_group": max(groups.values()),
@@ -259,6 +267,20 @@ def audit(samples: list[Sample], hashes: NDArray[np.uint64]) -> dict[str, object
         },
         "splits": table,
         "near_duplicate_pairs_across_splits": crossing,
+    }
+
+
+def leakage(splits: NDArray[np.str_], pairs: list[tuple[int, int]]) -> dict[str, float]:
+    """Share of evaluation images with a same-place photo in the training split."""
+    leaked = set()
+    for i, j in pairs:
+        if splits[i] == "train":
+            leaked.add(j)
+        if splits[j] == "train":
+            leaked.add(i)
+    return {
+        name: round(len([i for i in leaked if splits[i] == name]) / int((splits == name).sum()), 4)
+        for name in ("val", "test")
     }
 
 
@@ -275,9 +297,10 @@ def main() -> None:
     samples = [s for c in (*IN_DOMAIN, HELD_OUT) for s in load_country(args.raw, c)]
     hashes = hash_all([s.path for s in samples])
     index = {s.name: i for i, s in enumerate(samples)}
-    pairs = near_pairs(hashes, hashes, HASH_DISTANCE)
+    confirmed: list[tuple[int, int]] = []
     for country in (*IN_DOMAIN, HELD_OUT):
-        pairs += confirmed_pairs(args.pairs, country, index)
+        confirmed += matched_pairs(args.pairs, country, index, SPLIT_INLIERS)
+    pairs = confirmed + near_pairs(hashes, hashes, HASH_DISTANCE)
     samples = assign_groups(samples, pairs)
     held_out = {s.group for s in samples if s.country == HELD_OUT}
     inside = assign_splits([s for s in samples if s.group not in held_out], args.seed)
@@ -290,6 +313,15 @@ def main() -> None:
     write_manifest(samples, args.manifest)
     write_yolo(samples, args.out, args.seed)
     report = audit(samples, hashes)
+    splits = np.array([s.split for s in samples])
+    # The usual image-level random split, for comparison: same sizes, shuffled labels.
+    inside_index = np.flatnonzero(np.isin(splits, list(SPLIT_SHARES)))
+    shuffled = splits.copy()
+    shuffled[inside_index] = np.random.default_rng(args.seed).permutation(splits[inside_index])
+    report["images_with_same_place_photo_in_train"] = {
+        "this_split": leakage(splits, confirmed),
+        "random_split_for_comparison": leakage(shuffled, confirmed),
+    }
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 

@@ -11,6 +11,7 @@ from pothole.dataset import (
     Sample,
     assign_groups,
     assign_splits,
+    leakage,
     near_pairs,
     parse_annotation,
     perceptual_hash,
@@ -81,3 +82,8 @@ def test_manifest_round_trip(tmp_path: Path) -> None:
     assert [(s.name, s.boxes, s.split, s.group) for s in loaded] == [
         (s.name, s.boxes, s.split, s.group) for s in samples
     ]
+
+
+def test_leakage_counts_images_once_and_only_against_train() -> None:
+    splits = np.array(["train", "test", "test", "val", "val"])
+    assert leakage(splits, [(0, 1), (1, 0), (2, 3)]) == {"val": 0.0, "test": 0.5}

@@ -28,7 +28,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=Path("data/yolo/data.yaml"))
     parser.add_argument("--model", default="yolo11s.pt")
     parser.add_argument("--name", default="v2")
-    parser.add_argument("--epochs", type=int, default=50)
+    parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--minutes", type=float, default=25)
     args = parser.parse_args()
@@ -62,7 +62,7 @@ def main() -> None:
             seed=0,
             deterministic=True,
             workers=4,
-            patience=15,
+            patience=20,
             cos_lr=True,
             project=str(run.parent),
             name=run.name,
