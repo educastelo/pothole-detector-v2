@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from pothole.grouping import MIN_INLIERS, candidate_pairs, inliers, local_features
+
+
+def scene(seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    image = np.full((640, 640), 128, np.uint8)
+    for _ in range(250):
+        x, y = rng.integers(0, 620, 2).tolist()
+        w, h = rng.integers(6, 40, 2).tolist()
+        cv2.rectangle(image, (x, y), (x + w, y + h), int(rng.integers(0, 255)), -1)
+    return image
+
+
+def test_shifted_view_is_confirmed_and_other_scene_is_not(tmp_path: Path) -> None:
+    base = scene(0)
+    moved = cv2.warpAffine(base, np.float32([[1.05, 0, 12], [0, 1.05, -8]]), (640, 640))
+    for name, image in {"a": base, "b": moved, "c": scene(1)}.items():
+        cv2.imwrite(str(tmp_path / f"{name}.png"), image)
+    a, b, c = (local_features(tmp_path / f"{n}.png") for n in "abc")
+    assert inliers(a, b) >= MIN_INLIERS
+    assert inliers(a, c) < MIN_INLIERS
+
+
+def test_candidate_pairs_are_unique_and_exclude_self() -> None:
+    vectors = np.float32([[1, 0], [0.9, 0.1], [0, 1], [0.1, 0.9]])
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    assert candidate_pairs(vectors, k=1).tolist() == [[0, 1], [2, 3]]
