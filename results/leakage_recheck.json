@@ -1,0 +1,54 @@
+{
+  "matcher": {
+    "features": 2500,
+    "image_side": 960,
+    "neighbours": 30,
+    "candidate_pairs": 133156,
+    "cut": 14
+  },
+  "controls": {
+    "different_countries": {
+      "pairs": 20000,
+      "max": 14,
+      "at_or_above_cut": 9
+    },
+    "same_country_at_random": {
+      "pairs": 20000,
+      "max": 30,
+      "at_or_above_cut": 37
+    }
+  },
+  "light_matcher_floor_15": {
+    "pairs": 29,
+    "pairs_with_15_to_19_inliers": 29
+  },
+  "test_before": {
+    "images": 3763,
+    "images_with_potholes": 504,
+    "potholes": 937
+  },
+  "removed": {
+    "images": 1564,
+    "images_with_potholes": 164,
+    "potholes": 325
+  },
+  "removed_by_rule": {
+    "strong": {
+      "images": 1414,
+      "images_with_potholes": 147,
+      "potholes": 298
+    },
+    "light": {
+      "images": 27,
+      "images_with_potholes": 3,
+      "potholes": 11
+    },
+    "hash": {
+      "images": 316,
+      "images_with_potholes": 26,
+      "potholes": 43
+    }
+  },
+  "removed_because_of_training_photo_alone": 1302,
+  "share_of_test_images_removed": 0.4156
+}
