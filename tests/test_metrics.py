@@ -83,3 +83,18 @@ def test_bootstrap_resamples_whole_groups_and_is_reproducible() -> None:
     second = bootstrap(evaluation, lambda e, w: summarize(e, 0.5, w), 20, seed=3)
     np.testing.assert_array_equal(first, second)
     assert interval(first[:, 0]) == [1.0, 1.0]
+
+
+def test_threshold_ignores_points_inside_a_tie() -> None:
+    box, far = [0, 0, 10, 10], [50, 50, 60, 60]
+    predictions = [(np.array([box, far, far], float), np.array([0.8, 0.8, 0.3]))]
+    evaluation = Evaluation.build(predictions, [np.array([box], float)], ["a"])
+    threshold = evaluation.best_f1_threshold()
+    assert evaluation.operating_point(threshold)["f1"] == pytest.approx(2 / 3)
+
+
+def test_threshold_without_detections_is_an_explicit_error() -> None:
+    empty = (np.zeros((0, 4)), np.zeros(0))
+    evaluation = Evaluation.build([empty], [np.array([[0, 0, 1, 1]], float)], ["a"])
+    with pytest.raises(ValueError, match="no detections"):
+        evaluation.best_f1_threshold()

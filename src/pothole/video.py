@@ -45,8 +45,8 @@ def _open(path: Path, limits: VideoLimits) -> tuple[cv2.VideoCapture, float]:
     return capture, fps
 
 
-def iter_frames(path: Path, limits: VideoLimits) -> Iterator[tuple[int, float, ImageArray]]:
-    """Yield ``(index, fps, frame)``.
+def iter_frames(path: Path, limits: VideoLimits) -> Iterator[tuple[int, float, float, ImageArray]]:
+    """Yield ``(index, fps, seconds, frame)``.
 
     Container metadata is chosen by whoever made the file, so limits are enforced on
     the frames actually decoded rather than on the declared duration.
@@ -54,13 +54,23 @@ def iter_frames(path: Path, limits: VideoLimits) -> Iterator[tuple[int, float, I
     capture, fps = _open(path, limits)
     try:
         index = 0
+        seconds = 0.0
         while True:
             ok, frame = capture.read()
             if not ok:
                 break
-            if index >= limits.max_frames or index / fps > limits.max_seconds:
+            # Frames can be unevenly spaced, so index / fps is only a fallback for files
+            # whose timestamps are missing or go backwards.
+            stamp = capture.get(cv2.CAP_PROP_POS_MSEC) / 1000
+            valid = math.isfinite(stamp) and (stamp > seconds or index == 0) and stamp >= 0
+            seconds = stamp if valid else max(seconds, index / fps)
+            if index >= limits.max_frames or seconds > limits.max_seconds:
                 raise VideoError(f"video is longer than {limits.max_seconds:g} s")
-            yield index, fps, frame  # type: ignore[misc]
+            # OpenCV rescales to the declared size, so this should never fire; it keeps the
+            # limit true if that ever changes.
+            if frame.shape[0] * frame.shape[1] > limits.max_pixels:
+                raise VideoError("video resolution is too large")
+            yield index, fps, seconds, frame  # type: ignore[misc]
             index += 1
         if index == 0:
             raise VideoError("video has no decodable frames")
@@ -82,13 +92,15 @@ def process_video(
     H.264 encoding is not included in those wheels.
     """
     results: list[FrameResult] = []
+    written = 0
+    previous: ImageArray | None = None
     writer: cv2.VideoWriter | None = None
     current = None
     try:
-        for index, fps, frame in iter_frames(path, limits or VideoLimits()):
+        for index, fps, seconds, frame in iter_frames(path, limits or VideoLimits()):
             if index % stride == 0:
                 current = detector(frame, conf)
-                results.append(FrameResult(index, index / fps, current))
+                results.append(FrameResult(index, seconds, current))
             if annotated is not None:
                 if writer is None:
                     size = (frame.shape[1], frame.shape[0])
@@ -97,7 +109,16 @@ def process_video(
                     if not writer.isOpened():
                         raise RuntimeError("no WebM encoder available")
                 assert current is not None  # index 0 is always processed
-                writer.write(draw(frame, current))
+                # The output has a constant rate: a frame stays on screen until the next
+                # one is due, or an uneven video would play too fast.
+                due = round(seconds * fps)
+                while previous is not None and written < due:
+                    writer.write(previous)
+                    written += 1
+                previous = draw(frame, current)
+                if written <= due:
+                    writer.write(previous)
+                    written += 1
     finally:
         if writer is not None:
             writer.release()

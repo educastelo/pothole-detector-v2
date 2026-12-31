@@ -14,14 +14,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from pothole.dataset import IN_DOMAIN, load_country
-from pothole.grouping import MIN_INLIERS, inliers, local_features
+from pothole.dataset import IN_DOMAIN, SPLIT_INLIERS, load_country
+from pothole.grouping import inliers, local_features
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", type=Path, default=Path("data/raw"))
-    parser.add_argument("--per-country", type=int, default=60)
+    parser.add_argument("--per-country", type=int, default=120)
     parser.add_argument("--out", type=Path, default=Path("results/grouping_calibration.json"))
     args = parser.parse_args()
     cv2.setNumThreads(1)  # parallelism comes from the pool below
@@ -42,8 +42,8 @@ def main() -> None:
         counts = np.array(list(pool.map(lambda pair: inliers(*pair), pairs)))
     result = {
         "pairs": len(counts),
-        "min_inliers_used": MIN_INLIERS,
-        "false_confirmations": {str(t): int((counts >= t).sum()) for t in (20, 25, 30, 40)},
+        "min_inliers_used": SPLIT_INLIERS,
+        "false_confirmations": {str(t): int((counts >= t).sum()) for t in (15, 20, 25, 30, 40)},
         "max_inliers": int(counts.max()),
     }
     args.out.write_text(json.dumps(result, indent=2) + "\n")

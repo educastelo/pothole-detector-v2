@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from pothole.detector import Detections, ImageArray, OnnxBackend, PotholeDetector, draw
+from pothole.limits import UploadLimits
 from pothole.video import VideoError, VideoLimits, process_video
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -82,8 +83,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Pothole detector", version="2.0.0", lifespan=_lifespan)
+app.add_middleware(
+    UploadLimits, max_bytes={"/v1/image": MAX_IMAGE_BYTES, "/v1/video": MAX_VIDEO_BYTES}
+)
 # Best F1 on the validation split; tests/test_api.py keeps it equal to results/metrics.json.
-RELEASE_THRESHOLD = 0.308
+RELEASE_THRESHOLD = 0.307577520608902
 DEFAULT_THRESHOLD = float(os.environ.get("POTHOLE_THRESHOLD", RELEASE_THRESHOLD))
 Threshold = Annotated[float, Query(ge=0.01, le=1.0, description="Minimum score")]
 
@@ -125,6 +129,9 @@ def _image_size(data: bytes) -> tuple[int, int] | None:
         if marker == 0xFF:  # fill byte
             position += 1
             continue
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:  # markers without a length field
+            position += 2
+            continue
         if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
             height = int.from_bytes(data[position + 5 : position + 7], "big")
             width = int.from_bytes(data[position + 7 : position + 9], "big")
@@ -137,6 +144,8 @@ def _decode_image(data: bytes) -> ImageArray:
     size = _image_size(data)
     if size is None:
         raise HTTPException(415, "only JPEG and PNG images are accepted")
+    if 0 in size:  # a JPEG may leave its height for later, which would dodge the next check
+        raise HTTPException(422, "image does not declare its size")
     if size[0] * size[1] > MAX_IMAGE_PIXELS:
         raise HTTPException(413, "image has too many pixels")
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
@@ -145,10 +154,10 @@ def _decode_image(data: bytes) -> ImageArray:
     return image  # type: ignore[return-value]
 
 
-# Endpoints are plain ``def`` so FastAPI runs them in worker threads: inference is
-# blocking and would otherwise stall the event loop, health check included.
+# Runs on the event loop: worker threads can all be busy with uploads, and a health check
+# waiting for one would report a working container as broken.
 @app.get("/healthz")
-def healthz() -> dict[str, str]:
+async def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
@@ -157,6 +166,8 @@ def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
 
 
+# The detection endpoints are plain ``def`` so FastAPI runs them in worker threads:
+# inference is blocking and would otherwise stall the event loop.
 @app.post("/v1/image", response_model=ImageResult)
 def detect_image(
     request: Request,
@@ -164,16 +175,17 @@ def detect_image(
     threshold: Threshold = DEFAULT_THRESHOLD,
     render: Annotated[bool, Query(description="Return an annotated JPEG")] = False,
 ) -> ImageResult | Response:
-    image = _decode_image(_read(file, MAX_IMAGE_BYTES))
+    # Decoding is inside the slot too: 25 megapixels take 75 MB once decoded.
     with _slot():
+        image = _decode_image(_read(file, MAX_IMAGE_BYTES))
         start = time.perf_counter()
         detections = request.app.state.detector(image, threshold)
         elapsed = (time.perf_counter() - start) * 1000
-    if render:
-        ok, encoded = cv2.imencode(".jpg", draw(image, detections))
-        if not ok:
-            raise HTTPException(500, "could not encode the result")
-        return Response(encoded.tobytes(), media_type="image/jpeg")
+        if render:
+            ok, encoded = cv2.imencode(".jpg", draw(image, detections))
+            if not ok:
+                raise HTTPException(500, "could not encode the result")
+            return Response(encoded.tobytes(), media_type="image/jpeg")
     return ImageResult(
         width=image.shape[1],
         height=image.shape[0],
@@ -207,8 +219,9 @@ def detect_video(
     try:
         source = Path(workdir.name) / "input"
         output = Path(workdir.name) / "annotated.webm"
-        _spool(file, source)
         with _slot():
+            _spool(file, source)
+            file.file.close()  # frees the framework's copy; /tmp is small
             frames = process_video(
                 source,
                 request.app.state.detector,

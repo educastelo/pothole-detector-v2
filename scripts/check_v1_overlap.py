@@ -14,17 +14,16 @@ def main() -> None:
     parser.add_argument("--legacy", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=Path("results/v1_overlap.json"))
     args = parser.parse_args()
-    # One file per original photo: the others are augmented copies of it.
-    originals = {
-        p.name.split("_jpg.rf.")[0]: p for p in (args.legacy / "train" / "images").glob("*.jpg")
-    }
-    old = hash_all(originals.values())
-    result: dict[str, int] = {"v1_training_photos": len(old), "hash_distance": HASH_DISTANCE}
+    # Every augmented file, and mirrored test images: the hash does not survive a flip.
+    old = hash_all(sorted((args.legacy / "train" / "images").glob("*.jpg")))
+    result: dict[str, int] = {"v1_training_files": len(old), "hash_distance": HASH_DISTANCE}
     for name in ("test", "ood"):
-        samples = read_manifest(Path("results/split.csv"), Path("data/raw"), name)
-        new = hash_all([s.path for s in samples])
-        result[f"{name}_images"] = len(new)
-        result[f"{name}_near_duplicates"] = len(near_pairs(old, new, HASH_DISTANCE))
+        paths = [s.path for s in read_manifest(Path("results/split.csv"), Path("data/raw"), name)]
+        result[f"{name}_images"] = len(paths)
+        for key, mirror in (("near_duplicates", False), ("mirrored_near_duplicates", True)):
+            result[f"{name}_{key}"] = len(
+                near_pairs(old, hash_all(paths, mirror=mirror), HASH_DISTANCE)
+            )
     args.out.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
 

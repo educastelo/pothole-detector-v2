@@ -128,9 +128,14 @@ class Evaluation:
 
     def best_f1_threshold(self) -> float:
         """Score threshold with the highest F1 at IoU 0.5. Use on validation data only."""
+        if len(self.scores) == 0:
+            raise ValueError("no detections to choose a threshold from")
         tp = np.cumsum(self.hits[0])
         f1 = 2 * tp / (np.arange(1, len(tp) + 1) + self.truths.sum())
-        return float(self.scores[int(f1.argmax())])
+        # A threshold keeps every detection with that score, so only the last one of a tie
+        # describes a point that can really be reached.
+        reachable = np.append(self.scores[1:] != self.scores[:-1], True)
+        return float(self.scores[int(np.where(reachable, f1, -1.0).argmax())])
 
     def bootstrap_weights(self, samples: int, seed: int) -> Array:
         """Image weights for each resample, drawing whole groups with replacement.

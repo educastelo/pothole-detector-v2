@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 import shutil
 import xml.etree.ElementTree as ET
@@ -29,9 +30,8 @@ POTHOLE = "D40"
 IN_DOMAIN = ("India", "Japan", "Czech", "United_States")
 HELD_OUT = "China_MotorBike"  # never seen in training: measures generalization
 HASH_DISTANCE = 6  # of 64 bits
-# Below grouping.MIN_INLIERS on purpose. In the calibration no pair of different places
-# went above 14, and here errors are asymmetric: a wrong merge only makes a group larger,
-# a missed one leaks a test location into training.
+# Low on purpose, because errors are asymmetric: a wrong merge only makes a group larger, a
+# missed one leaks a test location into training. ``grouping.py`` uses the same number.
 SPLIT_INLIERS = 15
 SPLIT_SHARES = {"train": 0.70, "val": 0.15, "test": 0.15}
 Box = tuple[float, float, float, float]
@@ -61,11 +61,15 @@ def parse_annotation(path: Path) -> tuple[int, int, tuple[Box, ...]]:
         if item.findtext("name") != POTHOLE:
             continue
         x1, y1, x2, y2 = (
-            float(item.findtext(f"bndbox/{key}", "nan")) for key in ("xmin", "ymin", "xmax", "ymax")
+            float(item.findtext(f"bndbox/{key}") or "nan")
+            for key in ("xmin", "ymin", "xmax", "ymax")
         )
+        # Checked before clipping: max() and min() would turn a NaN into the image border.
+        if not all(math.isfinite(v) for v in (x1, y1, x2, y2)):
+            continue
         x1, x2 = max(0.0, x1), min(float(width), x2)
         y1, y2 = max(0.0, y1), min(float(height), y2)
-        if x2 - x1 >= 1 and y2 - y1 >= 1:  # also drops NaN and inverted boxes
+        if x2 - x1 >= 1 and y2 - y1 >= 1:  # also drops inverted boxes
             boxes.append((x1, y1, x2, y2))
     return width, height, tuple(boxes)
 
@@ -81,20 +85,24 @@ def load_country(raw: Path, country: str) -> list[Sample]:
     return samples
 
 
-def perceptual_hash(path: Path) -> int:
+def perceptual_hash(path: Path, mirror: bool = False) -> int:
     """64-bit DCT hash; robust to re-encoding and small brightness changes."""
     grey = cv2.imread(str(path), cv2.IMREAD_REDUCED_GRAYSCALE_4)
     if grey is None:
         raise ValueError(f"cannot read {path}")
+    if mirror:
+        grey = cv2.flip(grey, 1)
     small = cv2.resize(grey, (32, 32), interpolation=cv2.INTER_AREA).astype(np.float32)
     low = cv2.dct(small)[:8, :8].flatten()
     bits = low > np.median(low[1:])
     return int(np.packbits(bits).view(">u8")[0])
 
 
-def hash_all(paths: Iterable[Path], workers: int = 4) -> NDArray[np.uint64]:
+def hash_all(paths: Iterable[Path], workers: int = 4, mirror: bool = False) -> NDArray[np.uint64]:
     with ThreadPoolExecutor(workers) as pool:
-        return np.array(list(pool.map(perceptual_hash, paths)), dtype=np.uint64)
+        return np.array(
+            list(pool.map(lambda p: perceptual_hash(p, mirror), paths)), dtype=np.uint64
+        )
 
 
 def near_pairs(
@@ -329,8 +337,8 @@ def main() -> None:
     shuffled = splits.copy()
     shuffled[inside_index] = np.random.default_rng(args.seed).permutation(splits[inside_index])
     report["images_with_same_place_photo_in_train"] = {
-        "this_split": leakage(splits, confirmed),
-        "random_split_for_comparison": leakage(shuffled, confirmed),
+        "this_split": leakage(splits, pairs),
+        "random_split_for_comparison": leakage(shuffled, pairs),
     }
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

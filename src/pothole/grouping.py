@@ -22,10 +22,9 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from pothole.dataset import HELD_OUT, IN_DOMAIN, load_country
+from pothole.dataset import HELD_OUT, IN_DOMAIN, SPLIT_INLIERS, load_country
 
 NEIGHBOURS = 15
-MIN_INLIERS = 20
 _FEATURES = 600
 _SIDE = 640
 # The camera car's bonnet and dashboard look the same in every photo it took and would
@@ -104,7 +103,9 @@ def inliers(a: Features, b: Features) -> int:
     good = np.flatnonzero(pair[:, 0] < 0.75**2 * pair[:, 1])
     # Many features matching one point is a sign of repeated texture, not of a match.
     unique = {int(nearest[q, 0]): int(q) for q in good}
-    if len(unique) < MIN_INLIERS:
+    # Fewer matches than the acceptance cut can never reach it, so the geometry is skipped.
+    # This must follow the cut: a higher floor silently drops the pairs in between.
+    if len(unique) < SPLIT_INLIERS:
         return 0
     left, right = a[0][list(unique.values())], b[0][list(unique.keys())]
     try:
@@ -146,7 +147,9 @@ def main() -> None:
             counts = verify(paths, pairs, args.workers)
             names = np.array([p.stem for p in paths])
             np.savez_compressed(pairs_file, names=names, pairs=pairs, inliers=counts)
-            print(f"{country}: {len(pairs)} candidates, {(counts >= MIN_INLIERS).sum()} confirmed")
+            print(
+                f"{country}: {len(pairs)} candidates, {(counts >= SPLIT_INLIERS).sum()} confirmed"
+            )
 
 
 if __name__ == "__main__":

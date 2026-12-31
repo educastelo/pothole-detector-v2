@@ -1,8 +1,10 @@
 {
-  "v1_training_photos": 661,
+  "v1_training_files": 2067,
   "hash_distance": 6,
   "test_images": 3763,
   "test_near_duplicates": 0,
+  "test_mirrored_near_duplicates": 0,
   "ood_images": 1977,
-  "ood_near_duplicates": 0
+  "ood_near_duplicates": 0,
+  "ood_mirrored_near_duplicates": 0
 }

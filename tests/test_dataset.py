@@ -87,3 +87,14 @@ def test_manifest_round_trip(tmp_path: Path) -> None:
 def test_leakage_counts_images_once_and_only_against_train() -> None:
     splits = np.array(["train", "test", "test", "val", "val"])
     assert leakage(splits, [(0, 1), (1, 0), (2, 3)]) == {"val": 0.0, "test": 0.5}
+
+
+@pytest.mark.parametrize("corner", ["", "<xmin></xmin>", "<xmin>nan</xmin>"])
+def test_incomplete_box_is_dropped(tmp_path: Path, corner: str) -> None:
+    path = tmp_path / "a.xml"
+    path.write_text(
+        "<annotation><size><width>100</width><height>100</height></size><object>"
+        f"<name>D40</name><bndbox>{corner}<ymin>1</ymin><xmax>50</xmax><ymax>50</ymax></bndbox>"
+        "</object></annotation>"
+    )
+    assert parse_annotation(path)[2] == ()

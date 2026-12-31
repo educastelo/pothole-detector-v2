@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import struct
 import zlib
@@ -9,9 +11,11 @@ import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException
 
 from pothole import api
 from pothole.detector import PotholeDetector
+from pothole.limits import UploadLimits
 from pothole.video import VideoLimits
 
 
@@ -115,3 +119,84 @@ def test_temporary_files_are_removed(client, clip: bytes, tmp_path: Path, monkey
 def test_default_threshold_is_the_one_chosen_on_validation() -> None:
     metrics = json.loads((Path(__file__).parent.parent / "results/metrics.json").read_text())
     assert metrics["thresholds"]["v2"] == api.RELEASE_THRESHOLD
+
+
+def test_oversized_upload_is_refused_before_it_is_stored() -> None:
+    """Without Content-Length, reading must stop at the limit instead of at the end."""
+    sent = 0
+
+    async def endpoint(scope, receive, send):
+        while (await receive())["more_body"]:
+            pass
+
+    async def receive():
+        nonlocal sent
+        sent += 1
+        return {"type": "http.request", "body": b"x" * 65536, "more_body": sent < 1000}
+
+    scope = {"type": "http", "method": "POST", "path": "/up", "headers": []}
+    guard = UploadLimits(endpoint, {"/up": 65536})
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(guard(scope, receive, None))
+    assert error.value.status_code == 413
+    assert sent == 3
+
+
+def test_chunked_upload_above_the_limit_gets_413(client) -> None:
+    def body():
+        yield b'--b\r\nContent-Disposition: form-data; name="file"; filename="a"\r\n\r\n'
+        for _ in range(11):
+            yield bytes(1 << 20)
+        yield b"\r\n--b--\r\n"
+
+    headers = {"content-type": "multipart/form-data; boundary=b"}
+    assert client.post("/v1/image", content=body(), headers=headers).status_code == 413
+
+
+def test_slow_upload_and_too_many_uploads_are_refused() -> None:
+    async def scenario() -> tuple[int, list[int]]:
+        async def endpoint(scope, receive, send):
+            await receive()
+
+        async def stalled():
+            await asyncio.sleep(60)
+
+        statuses: list[int] = []
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                statuses.append(message["status"])
+
+        scope = {"type": "http", "method": "POST", "path": "/up", "headers": []}
+        guard = UploadLimits(endpoint, {"/up": 10}, max_active=1, max_seconds=0.2)
+        first = asyncio.create_task(guard(scope, stalled, send))
+        await asyncio.sleep(0.05)
+        await guard(scope, stalled, send)
+        with pytest.raises(HTTPException) as error:
+            await first
+        return error.value.status_code, statuses
+
+    assert asyncio.run(scenario()) == (408, [503])
+
+
+def test_image_is_decoded_inside_the_slot(client, monkeypatch) -> None:
+    free: list[int] = []
+    original = api._decode_image
+    monkeypatch.setattr(
+        api, "_decode_image", lambda data: free.append(api._slots._value) or original(data)
+    )
+    client.post("/v1/image", files={"file": encoded()})
+    assert free == [1]
+
+
+def test_health_check_does_not_need_a_worker_thread() -> None:
+    assert inspect.iscoroutinefunction(api.healthz)
+
+
+def test_jpeg_header_edge_cases(client) -> None:
+    plain = encoded()
+    with_tem = plain[:2] + b"\xff\x01" + plain[2:]
+    assert api._image_size(with_tem) == (640, 640)
+    start = plain.index(b"\xff\xc0") + 5
+    no_height = plain[:start] + b"\0\0" + plain[start + 2 :]
+    assert client.post("/v1/image", files={"file": no_height}).status_code == 422

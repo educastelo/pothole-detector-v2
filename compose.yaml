@@ -4,6 +4,7 @@ services:
     ports: ["127.0.0.1:8000:8000"]
     volumes: ["./release:/models:ro"]
     read_only: true
-    tmpfs: ["/tmp:size=256m"]
+    # Four uploads of 50 MB, two working copies and two rendered videos.
+    tmpfs: ["/tmp:size=400m"]
     mem_limit: 1500m
     cpus: 4

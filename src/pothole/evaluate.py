@@ -8,6 +8,7 @@ the statistics never requires touching the models again.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -69,8 +70,14 @@ def make_backend(path: Path, device: str) -> Backend:
 
 
 def predict(
-    backend: Backend, samples: Sequence[Sample], out: Path, batch: int = 16, workers: int = 4
+    backend: Backend,
+    samples: Sequence[Sample],
+    out: Path,
+    source: str,
+    batch: int = 16,
+    workers: int = 4,
 ) -> None:
+    """Store raw detections. ``source`` says which runtime and device produced them."""
     settings = PotholeDetector(backend)
     collected: list[Detections] = []
 
@@ -91,11 +98,28 @@ def predict(
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         out,
+        source=np.array(source),
         names=np.array([s.name for s in samples]),
         counts=np.array([len(d) for d in collected]),
         boxes=np.concatenate([d.boxes for d in collected]),
         scores=np.concatenate([d.scores for d in collected]),
     )
+
+
+def describe_source(backend: Backend, path: Path) -> str:
+    """What actually ran, asked to the runtime instead of repeated from the command line."""
+    if isinstance(backend, OnnxBackend):
+        runtime = f"onnxruntime {backend.session.get_providers()[0]}"
+    elif isinstance(backend, TorchBackend):
+        runtime = f"pytorch {next(backend.module.parameters()).device.type}"
+    else:
+        runtime = type(backend).__name__
+    return f"{runtime}, {path.name} sha256 {hashlib.sha256(path.read_bytes()).hexdigest()[:16]}"
+
+
+def read_source(path: Path) -> str:
+    with np.load(path) as data:
+        return str(data["source"])
 
 
 def load_predictions(
@@ -178,15 +202,15 @@ def main() -> None:
 
     if args.command == "predict":
         backend = make_backend(args.model, args.device)
+        source = describe_source(backend, args.model)
         for name in args.sets:
-            predict(backend, samples_of(name), file_of(args.name, name))
+            predict(backend, samples_of(name), file_of(args.name, name), source)
         return
 
     result: dict[str, Any] = {"bootstrap_samples": BOOTSTRAP_SAMPLES, "thresholds": {}}
     validation = samples_of("val")
     thresholds = {
-        m: round(evaluate(file_of(m, "val"), validation).best_f1_threshold(), 3)
-        for m in ("v1", "v2")
+        m: evaluate(file_of(m, "val"), validation).best_f1_threshold() for m in ("v1", "v2")
     }
     result["thresholds"] = {**thresholds, "chosen_on": "val, best F1 at IoU 0.5"}
     for name in args.sets:
@@ -215,9 +239,12 @@ def main() -> None:
                 for x1, y1, x2, y2 in s.boxes
             ]
             result[label] = {
+                "sources": {m: read_source(file_of(m, name)) for m in thresholds},
                 **rows,
                 "v2_minus_v1_ci95": compare(draws["v2"], draws["v1"]),
-                "median_pothole_share_of_image": round(float(np.median(shares)), 4),
+                "median_pothole_share_of_image": round(float(np.median(shares)), 4)
+                if shares
+                else None,
             }
         exported = file_of("v2_onnx", name)
         if name == "test" and exported.exists():
@@ -225,11 +252,12 @@ def main() -> None:
             row, draw = describe(evaluate(exported, samples), thresholds["v2"])
             _, reference = describe(evaluate(file_of("v2", name), samples), thresholds["v2"])
             result["onnx_vs_pytorch_on_test"] = {
-                "onnx_cpu": row,
+                "sources": {m: read_source(file_of(m, name)) for m in ("v2", "v2_onnx")},
+                "onnx": row,
                 "onnx_minus_pytorch_ci95": compare(draw, reference),
             }
-    args.out.write_text(json.dumps(result, indent=2) + "\n")
-    print(json.dumps(result, indent=2))
+    args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

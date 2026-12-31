@@ -141,7 +141,8 @@ def decode(
 ) -> Detections:
     """Turn one raw ``(5, anchors)`` prediction into detections in image pixels."""
     scores = prediction[4]
-    keep = np.flatnonzero(scores > conf)
+    # Same rule as the metrics: a score equal to the threshold counts, compared in float64.
+    keep = np.flatnonzero(scores.astype(np.float64) >= conf)
     if len(keep) > _MAX_CANDIDATES:
         keep = keep[np.argsort(-scores[keep], kind="stable")[:_MAX_CANDIDATES]]
     if len(keep) == 0:
@@ -150,7 +151,7 @@ def decode(
     cx, cy, w, h = prediction[:4, keep]
     xywh = np.stack([cx - w / 2, cy - h / 2, w, h], axis=1)
     chosen = np.asarray(
-        cv2.dnn.NMSBoxes(xywh.tolist(), scores.tolist(), conf, iou), dtype=np.int64
+        cv2.dnn.NMSBoxes(xywh.tolist(), scores.tolist(), 0.0, iou), dtype=np.int64
     ).reshape(-1)
     chosen = chosen[np.argsort(-scores[chosen], kind="stable")][:max_det]
     boxes = xywh[chosen]

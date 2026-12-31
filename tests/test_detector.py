@@ -38,3 +38,8 @@ def test_draw_does_not_change_the_input(backend) -> None:
     image = np.zeros((640, 640, 3), np.uint8)
     drawn = draw(image, PotholeDetector(backend)(image))
     assert image.max() == 0 and drawn.max() > 0
+
+
+def test_score_equal_to_the_threshold_is_kept(backend) -> None:
+    exact = float(np.float32(0.9))
+    assert len(PotholeDetector(backend)(np.zeros((640, 640, 3), np.uint8), exact)) == 1
